@@ -34,6 +34,14 @@ export interface OpenedProject {
   name: string;
   path: string;
   workspace: string | null;
+  /** Chats without a folder: there are no files here. */
+  chats: boolean;
+}
+/** A conversation, wherever it belongs. */
+export interface Anywhere {
+  project: number;
+  chat: boolean;
+  task: Task;
 }
 export interface Entry {
   name: string;
@@ -291,6 +299,28 @@ export interface ToolBody {
   helper?: { kind: "scout" | "reviewer"; looked: string[] };
   /** Parts of the proposed change the user did not want. */
   left_out?: number;
+  looked?: Looked;
+}
+/** What the app saw when it opened a page. */
+export interface Looked {
+  page: string;
+  title: string;
+  errors: string[];
+  buttons: number;
+  dead: string[];
+  phone: boolean;
+  blank: boolean;
+  picture?: string;
+}
+/** Something that was made here, with its picture. */
+export interface Made {
+  project: number;
+  name: string;
+  task: number;
+  page: string;
+  title: string;
+  picture: string;
+  at: number;
 }
 /** What a whole task did to one file. */
 export interface NetChange {
@@ -319,6 +349,14 @@ export interface Who {
   name: string;
   email: string;
 }
+/** Where a project can be sent, and how many commits are new there. */
+export interface Away {
+  branch: string | null;
+  address: string | null;
+  /** Null: this branch was never sent. */
+  ahead: number | null;
+  blocked: string | null;
+}
 export type GitState =
   | { state: "missing" | "none" }
   | { state: "inside"; folder: string }
@@ -339,6 +377,8 @@ export type StepBody =
   | { kind: "thought"; text: string; ms: number }
   | { kind: "plan"; steps: string[]; done: number }
   | { kind: "note"; title: string; text: string }
+  /** A chat without a folder needs a project now. */
+  | { kind: "offer"; name: string }
   | { kind: "chosen"; model: string; why: string }
   | { kind: "trimmed"; upto: number; count: number }
   | { kind: "condensed"; upto: number; count: number; story?: string }
@@ -513,9 +553,26 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const api = {
   startup: () =>
-    call<{ settings: string | null; projects: ProjectRow[]; version: string; data_dir: string }>(
-      "startup",
-    ),
+    call<{
+      settings: string | null;
+      chats: boolean;
+      projects: ProjectRow[];
+      version: string;
+      data_dir: string;
+    }>("startup"),
+  openChats: () => call<OpenedProject>("open_chats"),
+  gitAway: (id: number) => call<Away>("git_away", { id }),
+  gitConnect: (id: number, address: string) => call<void>("git_connect", { id, address }),
+  gitPush: (id: number, address: string) => call<Away>("git_push", { id, address }),
+  library: () => call<Made[]>("library"),
+  goToVersion: (id: number, task: number, run: number) =>
+    call<{ files: string[]; skipped: string[] }>("go_to_version", { id, task, run }),
+  allTasks: () => call<Anywhere[]>("all_tasks"),
+  /** A new folder in the user's documents. With `chat`, that chat goes on there. */
+  makeProject: (name: string, chat: number | null) =>
+    call<OpenedProject>("make_project", { name, chat }),
+  openStarter: (starter: string) => call<OpenedProject>("open_starter", { starter }),
+  settleChat: (chat: number, project: number) => call<void>("settle_chat", { chat, project }),
   openPanel: (panel: string, id: number, task: number | null) =>
     call<void>("open_panel", { panel, id, task }),
   showInMain: (path: string | null, task: number | null) =>

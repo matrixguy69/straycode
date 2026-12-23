@@ -164,7 +164,7 @@ try {
   for (let i = 0; i < 10 && !(await fresh.isVisible()); i++) {
     await page.waitForTimeout(1000);
     if (await sample.isVisible()) await sample.click();
-    else await page.locator("button", { hasText: "New task" }).first().click();
+    else await page.locator("button", { hasText: "New chat" }).first().click();
   }
   await fresh.waitFor();
   await button(/^Model:/, false).click();

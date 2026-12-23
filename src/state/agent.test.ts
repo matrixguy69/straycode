@@ -61,7 +61,7 @@ beforeEach(() => {
   useApp.setState(useApp.getInitialState(), true);
   set({
     boot: "ready",
-    project: { id: 1, name: "p", path: "C:/p", workspace: null },
+    project: { id: 1, name: "p", path: "C:/p", workspace: null, chats: false },
     tasks: [task],
   });
   vi.spyOn(api, "saveSettings").mockResolvedValue();

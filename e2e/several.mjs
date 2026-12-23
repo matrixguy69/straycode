@@ -141,6 +141,7 @@ try {
 
   step("a second service, so two models can work at once");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await describe.waitFor();
   await page.keyboard.press("Control+,");
   await button("Services").click();
@@ -159,14 +160,14 @@ try {
   const first = held(call("write_file", { path: "shared.txt", content: "first task\n" }));
   // A file that is there has to be read before it is written.
   model.script.push(call("read_file", { path: "shared.txt" }), first.wait);
-  await describe.fill("First task");
+  await describe.fill("Write the first task");
   await pick(/^scripted:1b/);
   await button("Send").click();
   await until(() => model.asked.length === 2, "the first task did not get to its second answer");
 
   step("another one on this PC's model is refused, online it goes on in its own copy");
   await page.keyboard.press("Control+N");
-  await describe.fill("Second task");
+  await describe.fill("Write the second task");
   await page.getByText("this one gets its own copy", { exact: false }).waitFor();
   await shot(page, "several-1-hint");
   await button("Send").click();
@@ -233,7 +234,7 @@ try {
 
   step("a copy can be thrown away");
   await tasks
-    .getByRole("button", { name: /First task/ })
+    .getByRole("button", { name: /Write the first task/ })
     .first()
     .click();
   const third = held(say("Nothing more to do."));
@@ -242,7 +243,7 @@ try {
   await button("Send").click();
   await until(() => model.asked.length === 5, "the first task did not go on");
   await page.keyboard.press("Control+N");
-  await describe.fill("Third task");
+  await describe.fill("Write the third task");
   await pick(/free\/one:free/);
   online.push(
     calls("write_file", { path: "wrong.txt", content: "wrong\n" }),

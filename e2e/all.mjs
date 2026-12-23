@@ -1,4 +1,4 @@
-// Runs the agent, tools, branch, app, services, panel, several, busy, pair, live and windows suites at the same time, each with its own
+// Runs the agent, tools, branch, app, services, panel, several, busy, pair, live, windows and fresh suites at the same time, each with its own
 // stand-in Ollama port, browser port and data folder, and says which passed.
 //
 //   node e2e/all.mjs [straycode.exe] [folder for screenshots]
@@ -23,6 +23,7 @@ const suites = [
   "pair",
   "live",
   "windows",
+  "fresh",
 ];
 
 const run = (name) =>

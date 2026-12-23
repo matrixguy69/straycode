@@ -3,8 +3,8 @@ import { CAT, COATS, FACE, INK } from "../lib/brand";
 import { showKeys } from "../lib/keys";
 
 const kinds = {
-  // The strongest button is plain black or white, so colour stays with the tasks.
-  primary: "bg-text text-stage hover:opacity-90",
+  // The one main button of a page is the lamp in the street.
+  primary: "bg-lamp text-on-lamp hover:brightness-105",
   danger: "bg-danger-fill text-on-danger hover:opacity-90",
   plain: "bg-fill text-text hover:bg-fill-hover",
   quiet: "text-muted hover:bg-hover hover:text-text",
@@ -18,7 +18,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-[opacity,background-color,transform] focus-visible:outline-offset-2 active:scale-[0.98] disabled:opacity-40 ${kinds[kind]} ${className}`}
+      className={`inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-[opacity,filter,background-color,transform] focus-visible:outline-offset-2 active:scale-[0.98] disabled:opacity-40 ${kinds[kind]} ${className}`}
       {...rest}
     />
   );

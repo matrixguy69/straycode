@@ -8,4 +8,4 @@ Open `index.html` in your browser to run it.
 
 1. Change the page title in `index.html`.
 2. Change the spacing in `style.css`.
-3. Find the bug: what happens when the number of people is 0? Look in `app.js`.
+3. Ask what the app does when the number of people is 0.

@@ -2,9 +2,9 @@
   <img src=".github/images/banner.svg" alt="Straycode: a small orange street cat sits on the name, on a roof at night" width="100%">
 </p>
 
-<h3 align="center">The free coding agent with a street cat.</h3>
+<h3 align="center">The free AI with a street cat, that also builds things.</h3>
 
-<p align="center">Say what to build. It writes the code in your project and shows you the result, with free models.</p>
+<p align="center">Ask it anything, or say what to build. It writes the code, opens the result and checks it, with free models.</p>
 
 <p align="center">
   <a href="https://github.com/matrixguy69/straycode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/matrixguy69/straycode?style=flat-square&color=f2a65a&labelColor=1d1f31&label=release"></a>
@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/images/built.png" alt="Straycode: tasks and files on the left, the agent's code in the middle, and the finished page of a cat cafe on the right" width="100%">
+  <img src=".github/images/built.png" alt="Straycode: every chat on the left, the finished work with its picture in the middle, and the page of a cat cafe on the right" width="100%">
   <br>
   <sub>The real app. A scripted test model wrote this page, so the picture is the same every time; what free models make varies.</sub>
 </p>
@@ -30,7 +30,10 @@
 ## Why this one
 
 <table>
-<tr><td width="30%"><b>You see what it builds</b></td><td>The page appears beside the chat and follows every change, also as on a phone. Servers the agent starts show up there too.</td></tr>
+<tr><td width="30%"><b>Just talk to it</b></td><td>Homework, ideas, a text to fix. No folder needed, and such a chat can't reach a single file. It works on files only when you ask for that.</td></tr>
+<tr><td><b>It looks at its own work</b></td><td>The app opens the page it made and looks for errors, buttons that do nothing and a layout too wide for a phone. What is wrong goes back to the agent before it may say "ready".</td></tr>
+<tr><td><b>Point at it</b></td><td>Click a part of the page in the preview and say what should change. Every version is one click away.</td></tr>
+<tr><td><b>You see what it builds</b></td><td>The page appears beside the chat and follows every change, also as on a phone. Servers the agent starts show up there too.</td></tr>
 <tr><td><b>Free from the first minute</b></td><td>Start without an account and without a key (18 or older), connect your own account at about sixty services, or stay offline with <a href="https://ollama.com">Ollama</a>.</td></tr>
 <tr><td><b>It does not stop at "busy"</b></td><td>When a free model can't answer, Free Auto lets another one go on in the same conversation. It never moves you to a paid model by itself.</td></tr>
 <tr><td><b>You choose how much it does alone</b></td><td>Edit automatically, Auto, Ask before edits, or Plan first. Switch while it works. One click undoes a whole run.</td></tr>
@@ -42,15 +45,15 @@
 </table>
 
 <p align="center">
-  <img src=".github/images/home.png" alt="The first screen with six ideas to start" width="49%">
-  <img src=".github/images/pair.png" alt="Two chats side by side" width="49%">
+  <img src=".github/images/home.png" alt="The first screen: one box to write in, below a pixel street at night" width="49%">
+  <img src=".github/images/starters.png" alt="Starters: Snake, a pet cat, a school quiz, a page about you, a chat bot and a habit tracker" width="49%">
 </p>
 
 ## Get it
 
 1. Download [**Straycode-setup.exe**](https://github.com/matrixguy69/straycode/releases/latest/download/Straycode-setup.exe).
 2. Windows says it does not know the publisher, because the installer is **not signed yet**. Compare the file with `SHA256SUMS.txt` on the [release page](https://github.com/matrixguy69/straycode/releases/latest) first if you want to be sure.
-3. Open a folder, or try the sample project, and say what you want.
+3. Write what you want, or play a starter and change it by talking.
 
 > [!NOTE]
 > This is an early version, built and tested on Windows 11. Most of its tests use stand-in models, and free models make mistakes. Keep a backup of projects that matter.

@@ -1,0 +1,124 @@
+:root {
+  --ground: #10273a;
+  --card: #1b3c57;
+  --text: #e9f4ff;
+  --lamp: #ffc774;
+  --good: #2f8f5b;
+  --bad: #b9504b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--ground);
+  color: var(--text);
+  font: 17px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+main {
+  width: min(560px, 100%);
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 34px;
+  line-height: 1.15;
+}
+
+h2 {
+  margin: 22px 0;
+  font-size: 27px;
+  line-height: 1.25;
+}
+
+p {
+  margin: 0 0 14px;
+  opacity: 0.85;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid #ffffff2e;
+  border-radius: 12px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+button {
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 22px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  filter: brightness(1.12);
+}
+
+button.main {
+  background: var(--lamp);
+  color: #1d1608;
+  font-weight: 600;
+}
+
+#problem {
+  margin-top: 12px;
+  color: #ffb3ad;
+}
+
+#bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+#bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--lamp);
+  transition: width 0.3s;
+}
+
+#answers {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+#answers button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#answers .good {
+  background: var(--good);
+}
+
+#answers .bad {
+  background: var(--bad);
+}
+
+#wrong {
+  padding-left: 20px;
+}

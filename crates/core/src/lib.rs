@@ -28,6 +28,7 @@ pub mod sandbox;
 pub mod search;
 pub mod signin;
 pub mod skills;
+pub mod starters;
 pub mod store;
 pub mod terminal;
 pub mod updates;

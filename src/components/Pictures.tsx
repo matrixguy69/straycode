@@ -35,6 +35,40 @@ export function Thumb({ name, label, size = 56 }: { name: string; label: string;
   );
 }
 
+/** A picture the app took of a page, as wide as its place. */
+export function Shot({ name, label, className = "" }: ShotProps) {
+  const [url, setUrl] = useState<string | null>(() => seen.get(name) ?? null);
+  useEffect(() => {
+    const have = seen.get(name);
+    if (have) return setUrl(have);
+    let gone = false;
+    api.picture(name).then(
+      (u) => {
+        keep(name, u);
+        if (!gone) setUrl(u);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [name]);
+  return (
+    <span
+      className={`block aspect-[16/10] overflow-hidden bg-raised ${url ? "" : "pulse"} ${className}`}
+    >
+      {url && (
+        <img src={url} alt={label} className="fade-in size-full object-cover" draggable={false} />
+      )}
+    </span>
+  );
+}
+interface ShotProps {
+  name: string;
+  label: string;
+  className?: string;
+}
+
 /** Pictures waiting in the message box, each with a way to take it out. */
 export function PictureRow({ names, remove }: { names: string[]; remove: (name: string) => void }) {
   if (!names.length) return null;

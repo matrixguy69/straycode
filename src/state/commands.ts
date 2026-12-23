@@ -6,18 +6,20 @@ import {
   createEntry,
   cycleTab,
   cycleTask,
+  newChat,
   newTask,
   openSample,
   pickProject,
   refresh,
   saveTab,
   setMode,
+  startProject,
   zoomBy,
 } from "./actions";
 import { copyConversation, makeRoom, stopRun } from "./agent";
 import { closeSlot, openBeside } from "./pair";
 import { openPanel, togglePanel } from "./panel";
-import { get, set } from "./store";
+import { get, hasFolder, set } from "./store";
 
 export interface Command {
   id: string;
@@ -27,11 +29,23 @@ export interface Command {
   run: () => unknown;
 }
 
-const hasProject = () => !!get().project;
+const hasProject = () => hasFolder(get());
+const ready = () => !!get().project;
 const hasTab = () => !!get().active && get().view === "agent" && get().settings.mode !== "task";
 
 export const commands: Command[] = [
-  { id: "new-task", title: "New task", keys: "Mod+N", enabled: hasProject, run: newTask },
+  { id: "new-task", title: "New chat", keys: "Mod+N", enabled: ready, run: newTask },
+  { id: "new-chat", title: "New chat without a folder", enabled: hasProject, run: newChat },
+  { id: "new-project", title: "New project", run: startProject },
+  {
+    id: "files",
+    title: "Files of the project",
+    keys: "Mod+Shift+E",
+    enabled: hasProject,
+    run: () => togglePanel("files"),
+  },
+  { id: "library", title: "Library", run: () => set({ view: "library" }) },
+  { id: "starters", title: "Starters", run: () => set({ view: "starters" }) },
   {
     id: "palette",
     title: "Search everything",
@@ -74,7 +88,7 @@ export const commands: Command[] = [
   },
   { id: "open-folder", title: "Open a project folder", keys: "Mod+O", run: pickProject },
   { id: "sample", title: "Open the sample project", run: openSample },
-  { id: "close-project", title: "Close project", enabled: hasProject, run: closeProject },
+  { id: "close-project", title: "Leave this project", enabled: hasProject, run: closeProject },
   {
     id: "save",
     title: "Save file",
@@ -121,26 +135,26 @@ export const commands: Command[] = [
     id: "toggle-sidebar",
     title: "Open or fold the sidebar",
     keys: "Mod+B",
-    enabled: hasProject,
+    enabled: ready,
     run: () => changeSettings({ sidebarOpen: !get().settings.sidebarOpen }),
   },
   {
     id: "mode-task",
-    title: "Show the task",
+    title: "Show the chat",
     keys: "Mod+1",
     enabled: hasProject,
     run: () => setMode("task"),
   },
   {
     id: "mode-split",
-    title: "Show the task and the editor",
+    title: "Show the chat and the side panel",
     keys: "Mod+2",
     enabled: hasProject,
     run: () => setMode("split"),
   },
   {
     id: "mode-code",
-    title: "Show the editor",
+    title: "Show the side panel alone",
     keys: "Mod+3",
     enabled: hasProject,
     run: () => setMode("code"),
@@ -166,16 +180,16 @@ export const commands: Command[] = [
   },
   {
     id: "next-task",
-    title: "Next task",
+    title: "Next chat",
     keys: "Alt+ArrowDown",
-    enabled: hasProject,
+    enabled: ready,
     run: () => cycleTask(1),
   },
   {
     id: "previous-task",
-    title: "Previous task",
+    title: "Previous chat",
     keys: "Alt+ArrowUp",
-    enabled: hasProject,
+    enabled: ready,
     run: () => cycleTask(-1),
   },
   {
@@ -214,7 +228,7 @@ export const commands: Command[] = [
   },
   {
     id: "review",
-    title: "Review the changes of this task",
+    title: "Review the changes of this chat",
     keys: "Mod+Shift+D",
     enabled: () => get().task !== null,
     run: () => togglePanel("changes"),

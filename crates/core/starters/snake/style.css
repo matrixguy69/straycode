@@ -1,0 +1,93 @@
+/* Change these colours first: everything uses them. */
+:root {
+  --ground: #0f2118;
+  --board: #15301f;
+  --text: #d6f5dd;
+  --lamp: #ffc774;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--ground);
+  color: var(--text);
+  font: 17px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  width: min(480px, 100%);
+}
+
+h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+header p {
+  margin: 0;
+}
+
+header span {
+  margin-left: 14px;
+  opacity: 0.65;
+}
+
+main {
+  position: relative;
+  width: min(480px, 100%, 72vh);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  background: var(--board);
+  image-rendering: pixelated;
+  touch-action: none;
+}
+
+#card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  border-radius: 12px;
+  background: #0f2118b8;
+}
+
+#card[hidden] {
+  display: none;
+}
+
+#message {
+  margin: 0;
+  font-size: 19px;
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 30px;
+  background: var(--lamp);
+  color: #1d1608;
+  font: 600 18px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.06);
+}

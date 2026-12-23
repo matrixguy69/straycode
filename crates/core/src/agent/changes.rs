@@ -378,6 +378,53 @@ pub fn undo_task(store: &Store, project: &Project, task: i64, only: Option<&str>
     Ok(all)
 }
 
+/// Puts the files where they were after `run` was done, or before the first run
+/// for 0. What came later is taken back, not deleted: a later run can be gone to
+/// in the same way. Files somebody else changed since are left alone.
+pub fn go_to(store: &Store, project: &Project, task: i64, run: i64) -> Result<Moved> {
+    let mut q = store.db.prepare(
+        "SELECT r.id, max(c.state = 'applied') FROM runs r JOIN changes c ON c.run_id = r.id
+         WHERE r.task_id = ?1 GROUP BY r.id ORDER BY r.id",
+    )?;
+    let runs: Vec<(i64, bool)> = q
+        .query_map([task], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if run != 0 && !runs.iter().any(|(id, _)| *id == run) {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            "That version no longer exists.",
+        ));
+    }
+    // Only what was taken back at the end comes again. A run undone before later
+    // work was done is not part of it, nor one whose message was replaced.
+    let newest = runs.iter().rfind(|(_, on)| *on).map_or(0, |(id, _)| *id);
+    let steps = super::branch::current(store.steps(task)?);
+    let counts = |id: i64| steps.iter().any(|s| s.run == id);
+    let mut out = Moved::default();
+    let mut add = |moved: Moved| {
+        for (all, more) in [
+            (&mut out.files, moved.files),
+            (&mut out.skipped, moved.skipped),
+        ] {
+            for path in more {
+                if !all.contains(&path) {
+                    all.push(path);
+                }
+            }
+        }
+    };
+    for (id, _) in runs.iter().rev().filter(|(id, on)| *on && *id > run) {
+        add(undo(store, project, *id, None)?);
+    }
+    for (id, _) in runs
+        .iter()
+        .filter(|(id, on)| !*on && *id > newest && *id <= run && counts(*id))
+    {
+        add(redo(store, project, *id, None)?);
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct Moved {
     pub files: Vec<String>,

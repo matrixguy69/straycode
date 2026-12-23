@@ -41,6 +41,7 @@ try {
 
   step("a task to go back in");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.getByRole("textbox", { name: "Describe the task" }).fill("What is in here?");
   await button(/^Model:/, false).click();
   await page.getByRole("menuitem", { name: /^scripted:1b/ }).click();

@@ -68,6 +68,7 @@ try {
 
   step("a task to use them in");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await askFirst(page);
   await page.getByRole("textbox", { name: "Describe the task" }).fill("What is in here?");
   await button(/^Model:/, false).click();
@@ -293,7 +294,7 @@ try {
   if (shots) await page.screenshot({ path: path.join(shots, "tools-4p-vscode-theme.png") });
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("radio", { name: "Dark", checked: true }).waitFor();
-  assert.equal(await ground(), "rgb(20, 20, 20)");
+  assert.equal(await ground(), "rgb(14, 14, 21)");
   await button("About").click();
   // This build has no address for updates, so nothing offers any.
   await page.getByText("can't look for updates", { exact: false }).waitFor();

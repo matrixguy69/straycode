@@ -1,0 +1,92 @@
+:root {
+  --paper: #fff9f0;
+  --text: #2a2118;
+  --main: #c2571a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: 18px/1.6 "Segoe UI", system-ui, sans-serif;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 56px 20px 80px;
+}
+
+.face {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: #ffd9a8;
+  font-size: 56px;
+}
+
+h1 {
+  margin: 22px 0 6px;
+  font-size: clamp(36px, 8vw, 56px);
+  line-height: 1.1;
+}
+
+h2 {
+  margin: 52px 0 14px;
+  font-size: 25px;
+}
+
+h3 {
+  margin: 0;
+  font-size: 19px;
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  margin: 22px 0 8px;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 24px;
+  background: var(--main);
+  color: #fff;
+  font: 600 17px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.08);
+}
+
+#reply {
+  min-height: 29px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  padding: 22px 18px;
+  border-radius: 14px;
+  background: var(--colour);
+  color: #1b1510;
+  transition: transform 0.2s;
+}
+
+.cards li:hover {
+  transform: translateY(-3px) rotate(-0.6deg);
+}

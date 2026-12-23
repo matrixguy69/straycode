@@ -1,6 +1,6 @@
-import { ChevronRight, GitBranch, X } from "lucide-react";
+import { ChevronRight, GitBranch, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type FileDiff, type GitFile, type GitState, toAppError } from "../lib/api";
+import { type Away, api, type FileDiff, type GitFile, type GitState, toAppError } from "../lib/api";
 import { baseName, parentOf } from "../lib/paths";
 import { agoText, count } from "../lib/time";
 import { notify, refresh, taskName } from "../state/actions";
@@ -80,7 +80,97 @@ function Row({
   );
 }
 
-function Form({ git, project, close }: { git: Ready; project: number; close: () => void }) {
+/** The way to GitHub and the like: only with a click, never by force. */
+function Push({ project, version }: { project: number; version: string }) {
+  const [plan, setPlan] = useState<Away | null>(null);
+  const [address, setAddress] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const working = useApp(projectBusy);
+  const load = useCallback(
+    () =>
+      api.gitAway(project).then(setPlan, () => {
+        // The window says already what is wrong with this project.
+        setPlan(null);
+      }),
+    [project],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: after a commit there is more to send
+  useEffect(() => void load(), [load, version]);
+  if (!plan?.branch || (plan.blocked && !plan.address)) return null;
+  const act = async (work: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    setProblem("");
+    try {
+      await work();
+      if (done) notify(done);
+      await load();
+    } catch (e) {
+      setProblem(toAppError(e).message);
+    }
+    setBusy(false);
+  };
+  const connect = () => act(() => api.gitConnect(project, address));
+  const place = plan.address?.replace(/^(https:\/\/|ssh:\/\/)/, "").replace(/\.git$/, "");
+  const nothing = plan.ahead === 0;
+  return (
+    <section aria-label="Send it online" className="grid gap-2 border-t border-rule px-5 py-4">
+      {place ? (
+        <div className="flex items-center gap-3">
+          <Upload size={15} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <p className="min-w-0 flex-1">
+            <span className="block truncate">{place}</span>
+            <span className="block text-sm text-pretty text-muted">
+              {plan.blocked ??
+                (nothing
+                  ? "Everything is there already."
+                  : `${plan.ahead === null ? `The branch ${plan.branch}` : count(plan.ahead, "commit")} can be sent. Whoever may see that place can see it.`)}
+            </span>
+          </p>
+          <Button
+            disabled={busy || working || nothing || !!plan.blocked}
+            onClick={() => act(() => api.gitPush(project, plan.address ?? ""), `Sent to ${place}`)}
+          >
+            {busy ? "Sending…" : "Push"}
+          </Button>
+        </div>
+      ) : (
+        // Not a form of its own: it stands inside the one for the commit.
+        <div className="grid gap-2">
+          <p className="text-pretty text-muted">
+            To have it online as well, make an empty project on GitHub and put its address here.
+          </p>
+          <div className="flex gap-2">
+            <input
+              aria-label="Address of the online project"
+              placeholder="https://github.com/you/project.git"
+              spellCheck={false}
+              autoComplete="off"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                if (address.trim() && !busy) void connect();
+              }}
+              className={`${field} h-9 min-w-0 flex-1`}
+            />
+            <Button className="h-9!" disabled={busy || !address.trim()} onClick={connect}>
+              Connect
+            </Button>
+          </div>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="selectable break-words text-danger">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Form({ git, project, close, load }: FormProps) {
   const task = useApp((s) => s.tasks.find((t) => t.id === s.task));
   const working = useApp(projectBusy);
   const tabs = useApp((s) => s.tabs);
@@ -107,8 +197,11 @@ function Form({ git, project, close }: { git: Ready; project: number; close: () 
     try {
       const id = await api.gitCommit(project, message, [...chosen], git.who ? null : who);
       notify(`Committed ${count(chosen.size, "file")} to ${git.branch} (${id})`);
-      close();
       void refresh();
+      // Sending it is the next step, if there is somewhere to send it.
+      const plan = await api.gitAway(project).catch(() => null);
+      if (!plan?.address || plan.blocked) return close();
+      await load();
     } catch (e) {
       setProblem(toAppError(e).message);
       setBusy(false);
@@ -183,6 +276,7 @@ function Form({ git, project, close }: { git: Ready; project: number; close: () 
             </ul>
           </section>
         )}
+        {git.recent.length > 0 && <Push project={project} version={git.recent[0]?.id ?? ""} />}
       </div>
       {git.files.length > 0 && (
         <div className="grid shrink-0 gap-3 border-t border-rule p-5">
@@ -250,6 +344,14 @@ function Form({ git, project, close }: { git: Ready; project: number; close: () 
   );
 }
 
+interface FormProps {
+  git: Ready;
+  project: number;
+  close: () => void;
+  /** Looks at the project again. */
+  load: () => Promise<void>;
+}
+
 /** What changed since the last commit, and a new commit of the chosen files. */
 export function Commit() {
   const project = useApp((s) => s.project?.id);
@@ -306,7 +408,15 @@ export function Commit() {
             {git}
           </p>
         )}
-        {ready && project !== undefined && <Form git={ready} project={project} close={close} />}
+        {ready && project !== undefined && (
+          <Form
+            key={ready.recent[0]?.id ?? ""}
+            git={ready}
+            project={project}
+            close={close}
+            load={load}
+          />
+        )}
         {git !== null && typeof git === "object" && git.state !== "ready" && (
           <div className="px-5 py-4">
             {git.state === "missing" && (

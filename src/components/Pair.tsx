@@ -16,7 +16,7 @@ const nameOf = (id: Slot) => (id === null ? "new" : String(id));
 function Head({ id, on, choose }: { id: Slot; on: boolean; choose?: boolean }) {
   const task = useApp((s) => s.tasks.find((t) => t.id === id));
   const working = useApp((s) => id !== null && s.running.includes(id));
-  const name = task ? taskName(task) : "New task";
+  const name = task ? taskName(task) : "New chat";
   return (
     <div
       className={`flex h-9 min-w-0 shrink-0 items-center gap-2 border-b pr-1.5 pl-4 ${choose ? "flex-1" : ""} ${on ? "border-edge" : "border-rule text-muted"}`}

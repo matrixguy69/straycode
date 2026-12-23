@@ -54,6 +54,7 @@ fn read(i: usize) -> Body {
         left_out: 0,
         touched: vec![],
         helper: None,
+        looked: None,
     }))
 }
 

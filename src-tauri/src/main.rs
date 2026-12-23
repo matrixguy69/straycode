@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod look;
 
 use patchbay_core::{agent::changes, copies, Project, Store};
 use std::{
@@ -36,30 +37,8 @@ fn main() {
     if args.get(1).is_some_and(|a| a == "--run-low") {
         std::process::exit(patchbay_core::agent::command::run_low(&args[2..]));
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            // Lets tests and portable setups keep their data somewhere else.
-            let dir = match std::env::var_os("PATCHBAY_DATA_DIR") {
-                Some(dir) => PathBuf::from(dir),
-                None => app.path().app_local_data_dir()?,
-            };
-            // A failure here is shown in the window instead of closing the app.
-            let store = Store::open(&dir.join("patchbay.db"));
-            let only = store.as_ref().ok().and_then(|s| tidy_up(s, &dir));
-            app.manage(commands::AppState {
-                store: store.map(|s| Arc::new(Mutex::new(s))),
-                dir,
-                active: Mutex::default(),
-                programs: Arc::default(),
-                connectors: Arc::default(),
-                terminals: Arc::default(),
-                previews: Default::default(),
-                _only: only,
-            });
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
+    let commands: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+        Box::new(tauri::generate_handler![
             commands::startup,
             commands::save_settings,
             commands::open_panel,
@@ -68,6 +47,11 @@ fn main() {
             commands::pick_project,
             commands::open_sample,
             commands::open_project,
+            commands::open_chats,
+            commands::all_tasks,
+            commands::make_project,
+            commands::open_starter,
+            commands::settle_chat,
             commands::forget_project,
             commands::save_workspace,
             commands::list_tasks,
@@ -137,6 +121,8 @@ fn main() {
             commands::task_changes,
             commands::drop_part,
             commands::undo_task,
+            commands::go_to_version,
+            commands::library,
             commands::list_programs,
             commands::close_program,
             commands::stop_programs,
@@ -152,6 +138,9 @@ fn main() {
             commands::git_change,
             commands::git_commit,
             commands::git_init,
+            commands::git_away,
+            commands::git_connect,
+            commands::git_push,
             commands::git_branches,
             commands::git_switch,
             commands::list_services,
@@ -170,7 +159,39 @@ fn main() {
             commands::connect_online,
             commands::sign_in_connector,
             commands::set_protected_commands,
-        ])
+        ]);
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Lets tests and portable setups keep their data somewhere else.
+            let dir = match std::env::var_os("PATCHBAY_DATA_DIR") {
+                Some(dir) => PathBuf::from(dir),
+                None => app.path().app_local_data_dir()?,
+            };
+            // A failure here is shown in the window instead of closing the app.
+            let store = Store::open(&dir.join("patchbay.db"));
+            let only = store.as_ref().ok().and_then(|s| tidy_up(s, &dir));
+            app.manage(commands::AppState {
+                store: store.map(|s| Arc::new(Mutex::new(s))),
+                dir,
+                active: Mutex::default(),
+                programs: Arc::default(),
+                connectors: Arc::default(),
+                terminals: Arc::default(),
+                previews: Default::default(),
+                _only: only,
+            });
+            Ok(())
+        })
+        .invoke_handler(move |invoke| {
+            // A page that is only looked at was written by a model. Tauri keeps
+            // it out already, because its address is not ours; this is the second lock.
+            if look::is_window(invoke.message.webview_ref().label()) {
+                invoke.resolver.reject("not from here");
+                return true;
+            }
+            commands(invoke)
+        })
         // The windows with parts of the side panel go when the main one goes.
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {

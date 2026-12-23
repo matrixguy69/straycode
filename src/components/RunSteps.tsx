@@ -9,8 +9,12 @@ import {
   CircleCheck,
   Copy as CopyIcon,
   Ellipsis,
+  Eye,
   FileDiff as FileDiffIcon,
   FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   GitFork,
   Globe,
   ListTodo,
@@ -37,6 +41,7 @@ import {
   useState,
 } from "react";
 import { api, type Live, type Run, type Step, type ToolBody, toAppError } from "../lib/api";
+import { type Fact, facts, ideas, takeApart } from "../lib/finish";
 import { readPaths } from "../lib/journey";
 import { baseName } from "../lib/paths";
 import { lessMotion, useSmoothText } from "../lib/smooth";
@@ -49,6 +54,7 @@ import {
   notify,
   openServices,
   pickModel,
+  settleChat,
   taskName,
 } from "../state/actions";
 import {
@@ -75,7 +81,7 @@ import { get, mayStart, set, settled, useApp } from "../state/store";
 import { Diff, linesChanged, Stat } from "./Diff";
 import { FileIcon } from "./FileIcon";
 import { Menu } from "./Menu";
-import { Thumb } from "./Pictures";
+import { Shot, Thumb } from "./Pictures";
 import { Prose } from "./Prose";
 import { Button, IconButton, linkStyle, MiniCat } from "./ui";
 
@@ -659,7 +665,7 @@ function Chosen({ steps }: { steps: Step[] }) {
 }
 
 /** What the model thinks while it thinks: folded, and always at its newest line. */
-function Thoughts({ live, words, task }: { live: Live; words: string; task: number }) {
+function Thoughts({ live, words, since, task }: ThoughtsProps) {
   const [asked, setAsked] = useState(false);
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -690,7 +696,7 @@ function Thoughts({ live, words, task }: { live: Live; words: string; task: numb
           <Spinner />
           <span className="shimmer">{words}</span>
           <span className="text-sm tabular-nums">
-            <Since at={live.since} />
+            <Since at={since} />
           </span>
           {some && (
             <ChevronRight size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
@@ -723,8 +729,17 @@ function Thoughts({ live, words, task }: { live: Live; words: string; task: numb
   );
 }
 
+interface ThoughtsProps {
+  live: Live;
+  words: string;
+  /** When the run began: how long all of it takes is what people want to know. */
+  since: number;
+  task: number;
+}
+
 /** What is happening this second, in words, with a mark that moves and a timer. */
-function Now({ live, model, task }: { live: Live; model: string; task: number }) {
+function Now({ live, run, plan, task }: NowProps) {
+  const { model } = run;
   const text = useSmoothText(live.text);
   const services = useApp((s) => s.services);
   const words = {
@@ -733,6 +748,8 @@ function Now({ live, model, task }: { live: Live; model: string; task: number })
     writing: "Writing",
     acting: "Working",
   }[live.phase];
+  const step =
+    plan && plan.done < plan.steps.length ? `, step ${plan.done + 1} of ${plan.steps.length}` : "";
   return (
     <div>
       {text && <Prose text={text} />}
@@ -742,10 +759,16 @@ function Now({ live, model, task }: { live: Live; model: string; task: number })
           <Pause until={live.waits_until} reason={live.wait_reason} />
         </p>
       ) : (
-        <Thoughts live={live} words={words} task={task} />
+        <Thoughts live={live} words={`${words}${step}`} since={run.started} task={task} />
       )}
     </div>
   );
+}
+interface NowProps {
+  live: Live;
+  run: Run;
+  plan: { steps: string[]; done: number } | null;
+  task: number;
 }
 
 const endings: Record<string, string> = {
@@ -763,6 +786,7 @@ function Ending({
   can,
   undone,
   newest,
+  folded,
 }: {
   task: number;
   run: Run;
@@ -770,6 +794,8 @@ function Ending({
   can: boolean;
   undone: boolean;
   newest: boolean;
+  /** The line above says how long it took already. */
+  folded: boolean;
 }) {
   const idle = useApp((s) => mayStart(s, task));
   const still = useApp((s) => settled(s, task));
@@ -792,7 +818,9 @@ function Ending({
       ? [`${(written / (run.write_ms / 1000)).toFixed(1)} tokens per second`]
       : []),
   ];
-  const facts = useApp((s) => s.settings.runFacts);
+  const showFacts = useApp((s) => s.settings.runFacts);
+  const looked = steps.findLast((s) => s.body.kind === "tool" && s.body.looked)?.body;
+  const seen = looked?.kind === "tool" ? looked.looked : undefined;
   const changed = useApp((s) => s.tasks.find((t) => t.id === task)?.changed);
   const [listed, setListed] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -877,6 +905,35 @@ function Ending({
           </div>
         </div>
       )}
+      {newest && seen && paths.length > 0 && (
+        <section
+          aria-label="What came out"
+          className="float-in my-4 flex overflow-hidden rounded-lg border border-rule bg-box @max-[430px]:flex-col"
+        >
+          {seen.picture && (
+            <button
+              type="button"
+              aria-label="Open the preview"
+              onClick={() => openPanel("live")}
+              className="group/shot w-2/5 max-w-52 shrink-0 overflow-hidden border-r border-rule @max-[430px]:w-full @max-[430px]:border-r-0"
+            >
+              <Shot
+                name={seen.picture}
+                label={`Picture of ${seen.title || seen.page}`}
+                className="h-full transition-transform duration-300 group-hover/shot:scale-[1.03]"
+              />
+            </button>
+          )}
+          <div className="grid min-w-0 flex-1 content-center gap-1.5 px-4 py-3">
+            <h2 className="truncate font-semibold">{seen.title || baseName(seen.page)}</h2>
+            <ul className="grid gap-1">
+              {facts(seen).map((f) => (
+                <FactLine key={f.text} fact={f} />
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
       <div className="group/end flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
         {run.state === "done" && <h2 className="sr-only">Done</h2>}
         {check.result === "passed" && (
@@ -891,7 +948,7 @@ function Ending({
             {check.command} failed
           </span>
         )}
-        {check.result === "not_run" && (
+        {check.result === "not_run" && !seen && (
           <span className="flex items-center gap-1.5">
             <CircleAlert size={13} />
             Not tested
@@ -912,7 +969,7 @@ function Ending({
             />
           </button>
         )}
-        {facts && run.ended && (
+        {showFacts && run.ended && (!folded || !newest) && run.ended - run.started > 100 && (
           <span data-tip={numbers.join(", ")} className={calm}>
             {duration(run.ended - run.started)}
             <span className="sr-only">, {numbers.slice(1).join(", ")}</span>
@@ -1250,6 +1307,193 @@ interface MessageProps {
   aside: boolean;
 }
 
+const FactLine = ({ fact }: { fact: Fact }) => (
+  <li className="flex min-w-0 items-start gap-2" data-tip={fact.detail}>
+    {fact.ok ? (
+      <CheckIcon size={14} className="mt-[3px] shrink-0 text-added" aria-label="Yes" />
+    ) : (
+      <CircleAlert size={14} className="mt-[3px] shrink-0 text-warn" aria-label="Not yet" />
+    )}
+    <span className="min-w-0 break-words">{fact.text}</span>
+  </li>
+);
+
+/** The app opened a page and says what it saw. */
+function LookedAt({ body }: { body: ToolBody }) {
+  const seen = body.looked;
+  if (!seen) return null;
+  const all = facts(seen);
+  const bad = all.filter((f) => !f.ok).length;
+  return (
+    <Action
+      icon={Eye}
+      verb="Opened"
+      target={seen.page}
+      aside={
+        <span className={`shrink-0 text-sm ${bad ? "text-warn" : ""}`}>
+          {bad ? `${count(bad, "thing")} to fix` : "Looks fine"}
+        </span>
+      }
+    >
+      <Panel>
+        <ul className="grid gap-1 px-3 py-2.5 text-sm">
+          {all.map((f) => (
+            <FactLine key={f.text} fact={f} />
+          ))}
+          {seen.errors.map((e) => (
+            <li key={e} className="selectable pl-[22px] font-mono break-words text-muted">
+              {e}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </Action>
+  );
+}
+
+/** Everything a finished run did on its way, in one line. */
+function Worked({ run, steps, open: wish, children }: WorkedProps) {
+  const [open, setOpen] = useState(wish);
+  const diffs = steps.flatMap(({ body: b }) =>
+    b.kind === "tool" && b.state === "done" ? (b.files ?? []) : [],
+  );
+  const files = new Set(diffs.map((f) => f.path)).size;
+  return (
+    <div className="my-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-mx-2 flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-muted transition-colors hover:bg-hover hover:text-text"
+      >
+        <span>
+          Worked for {duration((run.ended ?? run.started) - run.started)}
+          {files > 0 && `, ${count(files, "file")}`}
+        </span>
+        {files > 0 && <Stat files={diffs} />}
+        <ChevronRight size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && <div className="fade-in mt-1 ml-[7px] border-l border-rule pl-4">{children}</div>}
+    </div>
+  );
+}
+interface WorkedProps {
+  run: Run;
+  steps: Step[];
+  open: boolean;
+  children: ReactNode;
+}
+
+/** What could come next. A click only fills the box. */
+function NextSteps({ task, next }: { task: number; next: string[] }) {
+  return (
+    <section aria-label="What could come next" className="mt-4">
+      <h2 className="mb-1 text-sm text-muted">Next, maybe</h2>
+      <ul className="grid gap-1.5">
+        {next.map((n, i) => (
+          <li key={n}>
+            <button
+              type="button"
+              onClick={() => {
+                changeDraft(`reply-${task}`, { request: n });
+                focusComposer();
+              }}
+              className="flex min-h-9 w-full items-center gap-3 rounded-md bg-raised/60 px-2.5 py-1.5 text-left transition-colors hover:bg-raised"
+            >
+              <span className="grid size-5 shrink-0 place-items-center rounded-sm bg-fill text-xs text-muted">
+                {i + 1}
+              </span>
+              <span className="min-w-0 break-words">{n}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What it is to build needs files: a folder is made with one click. */
+function Offer({ task, name }: { task: number; name: string }) {
+  const chats = useApp((s) => !!s.project?.chats);
+  const idle = useApp((s) => mayStart(s, task));
+  const projects = useApp((s) => s.projects);
+  const place = useApp((s) => s.project?.name);
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const close = useCallback(() => setAt(null), []);
+  if (!chats)
+    return (
+      <p className="my-2 flex items-center gap-2 text-muted">
+        <FolderPlus size={14} strokeWidth={1.75} className="shrink-0" />
+        Went on in the project {place}
+      </p>
+    );
+  const go = async (to: Parameters<typeof settleChat>[1]) => {
+    setBusy(true);
+    if (await settleChat(task, to)) await startRun(task);
+    else setBusy(false);
+  };
+  return (
+    <section
+      aria-label="Make a project"
+      className="float-in my-4 rounded-lg border border-edge bg-box p-4"
+    >
+      <h2 className="font-pixel text-3xl leading-none">Let's build it</h2>
+      <p className="mt-1.5 text-pretty text-muted">
+        It needs a folder for its files. I make a new one in Documents, Straycode, and start right
+        away.
+      </p>
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <Button kind="primary" disabled={!idle || busy} onClick={() => go({ name })}>
+          <FolderPlus size={15} strokeWidth={1.75} />
+          Make {name || "a project"}
+        </Button>
+        <Button
+          disabled={!idle || busy}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setAt(at ? null : { x: box.left, y: box.bottom + 4 });
+          }}
+        >
+          Use a folder I have
+        </Button>
+        <Button
+          kind="quiet"
+          disabled={!idle || busy}
+          onClick={() => startRun(task, "Just tell me about it here. No project for now.")}
+        >
+          Only talk about it
+        </Button>
+      </div>
+      {at && (
+        <Menu
+          label="Folder"
+          {...at}
+          width={280}
+          close={close}
+          items={[
+            ...projects.slice(0, 6).map((p) => ({
+              id: String(p.id),
+              label: p.name,
+              disabled: !p.available,
+              icon: <Folder size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+              run: () => go({ project: p.id }),
+            })),
+            {
+              id: "pick",
+              label: "Choose another folder",
+              separated: projects.length > 0,
+              icon: <FolderOpen size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+              run: () => go("pick"),
+            },
+          ]}
+        />
+      )}
+    </section>
+  );
+}
+
 type PlanBody = Extract<Step["body"], { kind: "plan" }>;
 const none: string[] = [];
 
@@ -1289,7 +1533,7 @@ const StepView = memo(function StepView({
     case "say":
       return (
         <div data-step={id} className="group/said relative my-3">
-          <Prose text={body.text} />
+          <Prose text={ideas(body.text).text} />
           {body.cut && <p className="mt-1 text-muted">It was cut off here.</p>}
           <Copy text={body.text} className="absolute top-0 -right-6" />
         </div>
@@ -1315,6 +1559,8 @@ const StepView = memo(function StepView({
       return <Plan steps={plan.steps} done={plan.done} active={plan.active} />;
     case "chosen":
       return <Chosen steps={[step]} />;
+    case "offer":
+      return <Offer task={task} name={body.name} />;
     case "note":
       return <p className="my-1 text-sm text-muted">{body.title}</p>;
     case "condensed":
@@ -1380,6 +1626,7 @@ const StepView = memo(function StepView({
           </Action>
         );
       }
+      if (body.looked) return <LookedAt body={body} />;
       if (body.files?.length) return <Edited body={body} task={task} />;
       return (
         <Action {...look(body)}>
@@ -1489,42 +1736,70 @@ export const RunSteps = memo(function RunSteps({
       ),
     [steps, from, active],
   );
+  const wish = useApp((s) => s.settings.finished);
+  const apart = useMemo(
+    () => (active || cut || aside || wish === "open" ? null : takeApart(run, shown.flat())),
+    [active, cut, aside, wish, run, shown],
+  );
+  const last = steps.findLast((s) => s.body.kind === "say")?.body;
+  const next = newest && !active && last?.kind === "say" ? ideas(last.text).next : [];
   const acting = steps.some(
     (s) => s.body.kind === "tool" && (s.body.state === "waiting" || s.body.state === "running"),
   );
+  const draw = (some: Step[][]) =>
+    some.map((bundle) => {
+      const [one] = bundle;
+      if (one?.body.kind === "chosen") {
+        // The same model as before, at the first try: nothing to tell.
+        const same = bundle.length === 1 && one.body.model === before;
+        return same ? null : <Chosen key={`c${one.id}`} steps={bundle} />;
+      }
+      const all = bundle.map((s) => (
+        <StepView
+          key={s.id}
+          step={s}
+          task={task}
+          files={s.id === firstSaid ? files : none}
+          plan={s.id === plans[0]?.id && plan ? { ...plan, active } : null}
+          live={s.body.kind === "tool" && s.body.state === "running" ? live : null}
+          aside={aside}
+        />
+      ));
+      return bundle.length === 1 ? (
+        all
+      ) : (
+        <Action key={`b${bundle[0]?.id}`} icon={Search} verb={summary(bundle)}>
+          <div className="ml-[7px] border-l border-rule pl-4">{all}</div>
+        </Action>
+      );
+    });
   return (
     <>
       {before !== undefined && before !== run.model && !chosen && <NowWith model={run.model} />}
-      {shown.map((bundle) => {
-        const [one] = bundle;
-        if (one?.body.kind === "chosen") {
-          // The same model as before, at the first try: nothing to tell.
-          const same = bundle.length === 1 && one.body.model === before;
-          return same ? null : <Chosen key={`c${one.id}`} steps={bundle} />;
-        }
-        const all = bundle.map((s) => (
-          <StepView
-            key={s.id}
-            step={s}
-            task={task}
-            files={s.id === firstSaid ? files : none}
-            plan={s.id === plans[0]?.id && plan ? { ...plan, active } : null}
-            live={s.body.kind === "tool" && s.body.state === "running" ? live : null}
-            aside={aside}
-          />
-        ));
-        return bundle.length === 1 ? (
-          all
-        ) : (
-          <Action key={`b${bundle[0]?.id}`} icon={Search} verb={summary(bundle)}>
-            <div className="ml-[7px] border-l border-rule pl-4">{all}</div>
-          </Action>
-        );
-      })}
-      {live && !acting && <Now live={live} model={run.model} task={task} />}
-      {!active && !cut && (
-        <Ending task={task} run={run} steps={steps} can={can} undone={undone} newest={newest} />
+      {apart ? (
+        <>
+          {draw(apart.head.map((s) => [s]))}
+          <Worked run={run} steps={apart.work} open={false}>
+            {draw(bundles(apart.work, false))}
+          </Worked>
+          {apart.end && draw([[apart.end]])}
+        </>
+      ) : (
+        draw(shown)
       )}
+      {live && !acting && <Now live={live} run={run} plan={plan} task={task} />}
+      {!active && !cut && (
+        <Ending
+          task={task}
+          run={run}
+          steps={steps}
+          can={can}
+          undone={undone}
+          newest={newest}
+          folded={!!apart}
+        />
+      )}
+      {next.length > 0 && run.state === "done" && <NextSteps task={task} next={next} />}
     </>
   );
 });

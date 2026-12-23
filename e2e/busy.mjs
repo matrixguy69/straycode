@@ -151,6 +151,7 @@ try {
 
   step("starts free, and edits need no question by default");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.getByRole("textbox", { name: "Describe the task" }).waitFor();
   await button("Edit automatically").waitFor();
   await button("Settings").click();
@@ -193,6 +194,7 @@ try {
   await button("Edit automatically").click();
   await shot(page, "busy-3-modes");
   await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("tree").waitFor();
   await alive("with the side panel open");
   await shot(page, "busy-4-panel");

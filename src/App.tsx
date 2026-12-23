@@ -8,13 +8,13 @@ import { Overlays } from "./components/Overlays";
 import { DropBeside, Pair } from "./components/Pair";
 import { PanelPlaces } from "./components/PanelPlaces";
 import { PanelWindow } from "./components/PanelWindow";
+import { Library, Starters } from "./components/Places";
 import { Replay } from "./components/Replay";
 import { Resizer } from "./components/Resizer";
 import { Scene } from "./components/Scene";
 import { SettingsPage } from "./components/SettingsPage";
 import { ShareCard } from "./components/ShareCard";
 import { Rail, Sidebar } from "./components/Sidebar";
-import { StartScreen } from "./components/StartScreen";
 import { Thread } from "./components/Thread";
 import { TitleBar } from "./components/TitleBar";
 import { Tooltip } from "./components/Tooltip";
@@ -35,7 +35,7 @@ import { listenToAgent, loadHistory, reloadTasks, stopRun } from "./state/agent"
 import { handleKey } from "./state/commands";
 import { closePanel, frontOf } from "./state/panel";
 import { defaultSettings, SIDEBAR, SPLIT } from "./state/settings";
-import { get, set, useApp } from "./state/store";
+import { get, hasFolder, set, useApp, type View } from "./state/store";
 
 /** Holds the rules of the user's own theme. */
 const mine = new CSSStyleSheet();
@@ -106,7 +106,7 @@ function useWindowEvents() {
       const { running, task, view, review } = get();
       const taken = document.querySelector("dialog[open], [role=menu]");
       const typing = (document.activeElement as HTMLInputElement | null)?.value;
-      if (view === "settings" && !taken && !typing) {
+      if (view !== "agent" && !taken && !typing) {
         left = Date.now();
         set({ view: "agent" });
         return;
@@ -160,6 +160,13 @@ function Stage() {
   );
 }
 
+/** The library and the starters, beside the sidebar. */
+const Page = ({ view }: { view: View }) => (
+  <main key={view} className="page-in @container h-full min-w-0 overflow-y-auto bg-stage">
+    {view === "library" ? <Library /> : <Starters />}
+  </main>
+);
+
 function ProjectView() {
   const root = useRef<HTMLDivElement>(null);
   const pair = useRef<HTMLDivElement>(null);
@@ -174,8 +181,14 @@ function ProjectView() {
   const slim = front === "info" && !down;
 
   const narrow = width < NARROW;
+  const files = useApp(hasFolder);
+  const view = useApp((s) => s.view);
+  const page = view === "library" || view === "starters";
+  // Without a folder there is nothing to show beside the conversation.
   const showEditor =
-    mode === "code" || (mode === "split" && (!narrow || hasTabs || front !== "info"));
+    files &&
+    !page &&
+    (mode === "code" || (mode === "split" && (!narrow || hasTabs || front !== "info")));
   const showTask = !showEditor || (mode === "split" && !narrow);
   const full = sidebarOpen && !(narrow && showEditor);
   const sidebar = dragged.sidebar ?? sidebarWidth;
@@ -226,7 +239,7 @@ function ProjectView() {
               className={down ? "min-h-0 w-full" : "h-full min-w-0"}
               style={{ flex: showEditor && !slim ? `0 0 ${share * 100}%` : "1 1 0" }}
             >
-              <Stage />
+              {page ? <Page view={view} /> : <Stage />}
             </div>
           )}
           {showTask && showEditor && slim && <div className="w-px shrink-0 bg-rule" />}
@@ -269,7 +282,6 @@ function ProjectView() {
 function Content() {
   const state = useApp((s) => s.boot);
   const view = useApp((s) => s.view);
-  const hasProject = useApp((s) => !!s.project);
   if (state === "loading") return <div className="shuttle w-full" />;
   if (state !== "ready") {
     return (
@@ -283,7 +295,7 @@ function Content() {
     );
   }
   if (view === "settings") return <SettingsPage />;
-  return hasProject ? <ProjectView /> : <StartScreen />;
+  return <ProjectView />;
 }
 
 export function App() {

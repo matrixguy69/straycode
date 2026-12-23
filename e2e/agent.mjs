@@ -75,6 +75,7 @@ try {
 
   step("writes a task, picks a local model and starts");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await askFirst(page);
   await page
     .getByRole("textbox", { name: "Describe the task" })
@@ -171,7 +172,7 @@ try {
   await context.getByRole("button", { name: "See the text" }).click();
   await page
     .getByRole("dialog", { name: "What the model gets" })
-    .getByText(/You are a coding agent/)
+    .getByText(/You are (a coding agent|the AI in Straycode)/)
     .waitFor();
   await page.keyboard.press("Escape");
 
@@ -400,7 +401,8 @@ try {
   await app.browser.close().catch(() => {});
   app = await start();
   page = app.page;
-  await button(/^Sample project/, false).click();
+  // The project is in the list with its conversations, one click away.
+  await tasks().getByRole("button", { name: "Sample project", exact: true }).click();
   await heading("Interrupted").waitFor();
   await tasks().getByText("Interrupted").waitFor();
   assert.match(onDisk("README.md"), /^# Tips\n/);

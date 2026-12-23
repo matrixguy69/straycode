@@ -60,8 +60,12 @@ const tasksAgain = () => app.page.getByRole("navigation", { name: "Tasks" });
 let app = await launch();
 try {
   let { page } = app;
-  step(`starts and shows the welcome screen (${app.ms} ms, includes test connection)`);
-  await page.getByRole("heading", { name: "Straycode", exact: true }).waitFor();
+  step(
+    `starts with one box to write in, and needs no folder (${app.ms} ms, includes test connection)`,
+  );
+  await page.getByRole("heading", { name: /What's up\?$/ }).waitFor();
+  await page.getByRole("button", { name: "Where: no folder" }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Editor" }).count(), 0, "no files to show");
   await shot(page, "1-welcome");
 
   step("a project opens with one box to write in");
@@ -69,7 +73,8 @@ try {
   await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.waitForTimeout(500);
   await shot(page, "app-1-home");
-  // The files and the panel are in sight from the start, and one click hides both.
+  // The panel is in sight from the start, and one click hides it.
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("tree").waitFor();
   await page.getByRole("button", { name: "Close the side panel" }).click();
   await page.getByRole("tree").waitFor({ state: "detached" });
@@ -146,11 +151,11 @@ try {
   await tasks.getByRole("button", { name: /^Temporary/ }).waitFor();
   await page.getByText("Ollama reported a problem").waitFor();
   await tasks.getByRole("button", { name: /^Temporary/ }).hover();
-  await tasks.getByRole("button", { name: "Task menu" }).first().click();
-  await page.getByRole("menuitem", { name: "Delete task" }).click();
+  await tasks.getByRole("button", { name: "Chat menu" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete chat" }).click();
   await page
-    .getByRole("dialog", { name: "Delete this task?" })
-    .getByRole("button", { name: "Delete task" })
+    .getByRole("dialog", { name: "Delete this chat?" })
+    .getByRole("button", { name: "Delete chat" })
     .click();
   await tasks.getByRole("button", { name: /^Temporary/ }).waitFor({ state: "detached" });
   await tasks.getByRole("button", { name: /^Fix the result/ }).click();
@@ -166,13 +171,15 @@ try {
   const pinned = tasks.getByRole("region", { name: "Pinned" });
   await pinned.getByRole("button", { name: /^Zero people/ }).waitFor();
   await shot(page, "app-3b-groups");
-  await tasks.getByRole("button", { name: "Find a task" }).click();
-  await page.getByRole("textbox", { name: "Find a task" }).fill("zero");
-  assert.equal(await tasks.getByRole("region").count(), 1, "only the group with a match");
-  await page.getByRole("textbox", { name: "Find a task" }).fill("no such words");
-  await tasks.getByText("No task has this name.").waitFor();
-  await page.keyboard.press("Escape");
-  await pinned.waitFor();
+  // A folder in the list opens and closes.
+  const folder = tasks.getByRole("region", { name: "Projects" }).getByRole("button", {
+    name: "Sample project",
+    exact: true,
+  });
+  assert.equal(await folder.getAttribute("aria-expanded"), "true");
+  await folder.click();
+  assert.equal(await folder.getAttribute("aria-expanded"), "false");
+  await folder.click();
 
   step("arrow up brings back the last message");
   const message = page.getByRole("textbox", { name: "Message the agent" });
@@ -191,6 +198,7 @@ try {
   await page.getByText("Ollama isn't running on this PC.").waitFor();
 
   step("opens files beside the task");
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("treeitem", { name: "app.js" }).click();
   const editor = page.getByRole("textbox", { name: "Contents of app.js" });
   await editor.waitFor();
@@ -245,6 +253,7 @@ try {
   await page.getByRole("tab", { name: "style.css", selected: true }).waitFor();
 
   step("creates, renames and deletes");
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("button", { name: "New folder" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("notes");
   await page.keyboard.press("Enter");
@@ -254,6 +263,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "todo.md", selected: true }).waitFor();
   assert.ok(fs.existsSync(path.join(sample, "notes/todo.md")));
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("treeitem", { name: "todo.md" }).focus();
   await page.keyboard.press("F2");
   await page.getByRole("textbox", { name: "New name" }).fill("done.md");
@@ -277,8 +287,10 @@ try {
   await page.keyboard.press("Control+p");
   await page.getByRole("combobox").fill("hidden");
   await page.getByRole("option", { name: "hidden.txt" }).click();
-  await page.locator('[data-path="deep/inner/hidden.txt"][aria-current="true"]').waitFor();
+  await page.getByRole("tab", { name: "hidden.txt", selected: true }).waitFor();
   await page.keyboard.press("Control+w");
+  await page.getByRole("tab", { name: "Files" }).click();
+  await page.getByRole("treeitem", { name: "hidden.txt" }).waitFor();
 
   step("the file tree works with the keyboard alone");
   await page.getByRole("treeitem", { name: "deep" }).focus();
@@ -346,18 +358,19 @@ try {
   await page.mouse.move(box.x - 96, 300, { steps: 5 });
   await page.mouse.up();
   assert.ok((await share()) < was, "dragging moves it too");
+  const places = page.getByRole("region", { name: "Projects" });
   await page.keyboard.press("Control+b");
-  await page.getByRole("tree").waitFor({ state: "detached" });
+  await places.waitFor({ state: "detached" });
   await page.keyboard.press("Control+b");
-  await page.getByRole("tree").waitFor();
+  await places.waitFor();
 
   step("search finds tasks, files and commands; tips show shortcuts");
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox").fill("zero");
   await page.getByRole("option", { name: /Zero people/ }).waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Search", exact: true }).hover();
-  await page.locator("[aria-hidden=true]", { hasText: /^SearchCtrlK$/ }).waitFor();
+  await page.getByRole("button", { name: "Fold the sidebar" }).hover();
+  await page.locator("[aria-hidden=true]", { hasText: /^Fold the sidebarCtrlB$/ }).waitFor();
 
   step("settings: light theme");
   await page.keyboard.press("Control+,");
@@ -399,11 +412,12 @@ try {
   await page.getByRole("button", { name: "Maximise" }).click();
   await page.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("button", { name: "Maximise" }).waitFor();
-  await page.getByRole("button", { name: "Sample project", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Close project" }).click();
-  await page.getByRole("heading", { name: "Straycode", exact: true }).waitFor();
+  await page.getByRole("banner").getByRole("button", { name: "Sample project" }).click();
+  await page.getByRole("menuitem", { name: "No folder, only chats" }).click();
+  await page.getByRole("heading", { name: /What's up\?$/ }).waitFor();
   await shot(page, "7-start-recent");
-  await page.getByRole("button", { name: /^Sample project/ }).click();
+  await page.getByRole("banner").getByRole("button", { name: "No folder" }).click();
+  await page.getByRole("menuitem", { name: /^Sample project/ }).click();
   await page.getByRole("tab", { name: "style.css", selected: true }).waitFor();
 
   step("closing with unsaved text asks first");

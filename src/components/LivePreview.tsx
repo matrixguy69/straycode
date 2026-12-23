@@ -1,8 +1,20 @@
-import { ExternalLink, Globe, Monitor, RotateCw, Smartphone } from "lucide-react";
+import {
+  ExternalLink,
+  Globe,
+  History,
+  Monitor,
+  MousePointer2,
+  RotateCw,
+  Smartphone,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Step, toAppError } from "../lib/api";
-import { notify } from "../state/actions";
-import { useApp } from "../state/store";
+import { api, type Run, type Step, toAppError } from "../lib/api";
+import { versions } from "../lib/finish";
+import { readPoint } from "../lib/point";
+import { changeDraft, focusComposer, notify } from "../state/actions";
+import { goToVersion } from "../state/agent";
+import { get, settled, useApp } from "../state/store";
+import { Shot } from "./Pictures";
 import { openInBrowser } from "./Programs";
 import { IconButton } from "./ui";
 
@@ -26,6 +38,76 @@ const changes = (steps: Step[]) =>
     0,
   );
 
+const noIds: number[] = [];
+const noRuns: Run[] = [];
+
+/** How it looked after each message, small, with one click back or forth. */
+function Versions({ task }: { task: number }) {
+  const history = useApp((s) => s.histories[task]);
+  const free = useApp((s) => settled(s, task));
+  const [going, setGoing] = useState<number | null>(null);
+  const end = useRef<HTMLUListElement>(null);
+  const { all, now } = useMemo(
+    () =>
+      versions(
+        history?.runs ?? noRuns,
+        history?.steps ?? none,
+        history?.undoable ?? noIds,
+        history?.undone ?? noIds,
+      ),
+    [history],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new one is at the end
+  useEffect(() => {
+    if (end.current) end.current.scrollLeft = end.current.scrollWidth;
+  }, [all.length]);
+  if (all.length < 2) return null;
+  return (
+    <section
+      aria-label="Versions"
+      className="flex shrink-0 items-center gap-3 border-t border-rule py-2.5 pl-3.5"
+    >
+      <h2 className="shrink-0 text-sm text-muted">Versions</h2>
+      <ul ref={end} className="flex min-w-0 flex-1 gap-2.5 overflow-x-auto px-0.5 pr-3.5 pb-0.5">
+        {all.map((v) => (
+          <li key={v.run} className="w-24 shrink-0">
+            <button
+              type="button"
+              aria-current={v.run === now ? "true" : undefined}
+              aria-label={`Go to version: ${v.name}`}
+              data-tip={v.run === now ? "This is how it is now" : v.name}
+              disabled={!free || going !== null || v.run === now}
+              onClick={async () => {
+                setGoing(v.run);
+                await goToVersion(task, v.run);
+                setGoing(null);
+              }}
+              className="group block w-full text-left text-xs text-muted transition-opacity enabled:hover:text-text aria-[current=true]:text-text"
+            >
+              <span
+                className={`block overflow-hidden rounded-md border transition-colors ${
+                  v.run === now
+                    ? "border-track ring-1 ring-track"
+                    : "border-edge/60 group-enabled:group-hover:border-edge"
+                } ${going === v.run ? "pulse" : ""}`}
+              >
+                {v.picture ? (
+                  <Shot name={v.picture} label="" />
+                ) : (
+                  <span className="grid aspect-[16/10] place-items-center bg-raised">
+                    <History size={15} strokeWidth={1.75} />
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block truncate">{v.run === now ? "Now" : v.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The project's web page, as it looks right now. */
 export function LivePreview() {
   const project = useApp((s) => s.project?.id);
@@ -42,7 +124,9 @@ export function LivePreview() {
   const frame = useRef<HTMLIFrameElement>(null);
   // Only a task with its own copy has pages of its own.
   const place = task?.copy ? task.id : null;
-  const version = useMemo(() => changes(steps), [steps]);
+  // Going to another version changes the files as well.
+  const applied = useApp((s) => (s.task ? s.histories[s.task]?.undoable.join() : "") ?? "");
+  const version = useMemo(() => `${changes(steps)} ${applied}`, [steps, applied]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a change may add a page
   useEffect(() => {
@@ -82,6 +166,43 @@ export function LivePreview() {
     const timer = setTimeout(() => setAgain((n) => n + 1), 400);
     return () => clearTimeout(timer);
   }, [version]);
+
+  const [pointing, setPointing] = useState(false);
+  // It listens only while the user points, and only to the page that is shown.
+  useEffect(() => {
+    if (!pointing || !address) return;
+    const page = frame.current?.contentWindow;
+    if (!page) return setPointing(false);
+    const from = new URL(address).origin;
+    const tell = (what: string) => page.postMessage({ straycode: what }, from);
+    const hear = (e: MessageEvent) => {
+      if (e.source !== page || e.origin !== from) return;
+      const point = readPoint(e.data);
+      if (!point) return;
+      setPointing(false);
+      if (point === "left") return;
+      const { task, drafts } = get();
+      const key = task === null ? "new" : `reply-${task}`;
+      const old = (drafts[key]?.points ?? []).filter((p) => p.way !== point.way);
+      changeDraft(key, { points: [...old, point].slice(-3) });
+      focusComposer();
+    };
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setPointing(false);
+    };
+    addEventListener("message", hear);
+    addEventListener("keydown", leave, true);
+    tell("point");
+    return () => {
+      removeEventListener("message", hear);
+      removeEventListener("keydown", leave, true);
+      tell("stop");
+    };
+  }, [pointing, address]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another page is not pointed at yet
+  useEffect(() => setPointing(false), [address, again]);
 
   const outside = () => {
     if (server) return void openInBrowser(server.id);
@@ -126,6 +247,20 @@ export function LivePreview() {
             </option>
           ))}
         </select>
+        {!server && (
+          <button
+            type="button"
+            aria-pressed={pointing}
+            data-tip="Click a part of the page, then say what should change"
+            onClick={() => setPointing(!pointing)}
+            className="mx-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2.5 text-sm transition-colors hover:bg-fill-hover aria-pressed:bg-switch aria-pressed:text-white"
+          >
+            <MousePointer2 size={13} strokeWidth={1.75} />
+            <span className="@max-[420px]:sr-only">
+              {pointing ? "Click a part" : "Point at something"}
+            </span>
+          </button>
+        )}
         <IconButton
           label={phone ? "Show it as wide as here" : "Show it as on a phone"}
           aria-pressed={phone}
@@ -160,6 +295,7 @@ export function LivePreview() {
           />
         )}
       </div>
+      {task && <Versions key={task.id} task={task.id} />}
     </div>
   );
 }

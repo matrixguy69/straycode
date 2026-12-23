@@ -3,7 +3,12 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   ImagePlus,
+  MessageCircle,
+  MousePointer2,
   Plug,
   Plus,
   ShieldCheck,
@@ -23,6 +28,7 @@ import { type AgentMode, api, type ModelRecord, type Run, type Task, toAppError 
 import { doubt } from "../lib/doubt";
 import { baseName } from "../lib/paths";
 import { isThanks } from "../lib/pets";
+import { pointText } from "../lib/point";
 import {
   changeDraft,
   checkOllama,
@@ -31,14 +37,18 @@ import {
   dropDraft,
   focusComposer,
   notify,
+  openChats,
   openFile,
+  openRecent,
   openServices,
   pickModel,
+  pickProject,
   saveDraft,
+  startProject,
 } from "../state/actions";
 import { isActive, sayToRun, startRun, stopRun } from "../state/agent";
 import { AUTO, findModel, useModels } from "../state/models";
-import { emptyDraft, MOST_RUNS, projectBusy, set, useApp } from "../state/store";
+import { emptyDraft, hasFolder, MOST_RUNS, projectBusy, set, useApp } from "../state/store";
 import { ContextMeter } from "./ContextMeter";
 import { Environment } from "./Environment";
 import { FileIcon } from "./FileIcon";
@@ -66,6 +76,77 @@ export const modes: { id: AgentMode; label: string; detail: string }[] = [
     detail: "Proposes a plan and changes nothing",
   },
 ];
+
+/** Where something new belongs: a folder, or none at all. */
+function PlacePicker() {
+  const project = useApp((s) => s.project);
+  const projects = useApp((s) => s.projects);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const close = useCallback(() => setAt(null), []);
+  const chats = !!project?.chats;
+  const icon = { size: 15, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const check = <Check size={15} className="shrink-0" />;
+  const Icon = chats ? MessageCircle : Folder;
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={!!at}
+        aria-label={`Where: ${chats ? "no folder" : project?.name}`}
+        data-tip={at ? undefined : chats ? "It can't see or change any files" : project?.path}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          setAt(at ? null : { x: box.left, y: box.top - 8 });
+        }}
+        className="flex h-7 max-w-44 min-w-0 items-center gap-1.5 rounded-md px-2 text-muted transition-colors hover:bg-hover hover:text-text"
+      >
+        <Icon size={14} strokeWidth={1.75} className="shrink-0" />
+        <span className="truncate">{chats ? "No folder" : project?.name}</span>
+        <ChevronDown size={12} className="shrink-0" />
+      </button>
+      {at && (
+        <Menu
+          label="Where"
+          {...at}
+          up
+          width={300}
+          close={close}
+          items={[
+            {
+              id: "none",
+              label: "No folder",
+              detail: "Just talk. It reaches no files",
+              icon: chats ? check : <MessageCircle {...icon} />,
+              run: () => !chats && openChats(true),
+            },
+            ...projects.slice(0, 7).map((p) => ({
+              id: String(p.id),
+              label: p.name,
+              disabled: !p.available,
+              icon: p.id === project?.id ? check : <Folder {...icon} />,
+              run: () => p.id !== project?.id && openRecent(p.id, true),
+            })),
+            {
+              id: "new",
+              label: "New project",
+              separated: true,
+              icon: <FolderPlus {...icon} />,
+              run: startProject,
+            },
+            {
+              id: "open",
+              label: "Open a folder",
+              keys: "Mod+O",
+              icon: <FolderOpen {...icon} />,
+              run: pickProject,
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}
 
 function ModePicker() {
   const mode = useApp((s) => s.settings.agentMode);
@@ -234,6 +315,7 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
   const sendKey = useApp((s) => s.settings.sendKey);
   const running = useApp((s) => s.running);
   const project = useApp((s) => s.project?.name);
+  const folder = useApp(hasFolder);
   const earlier = useEarlier(task);
   const [stopping, setStopping] = useState(false);
   const [at, setAt] = useState<number | null>(null);
@@ -249,6 +331,7 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
   const taken = useApp(projectBusy);
   const copied = !active && !busy && taken && !planning && !task?.copy;
   const usable = !!findModel(models, model)?.usable;
+  const points = draft.points ?? [];
   const ready = text.trim().length > 0 && (active || (usable && !busy));
 
   const write = useCallback(
@@ -278,7 +361,9 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
     // The pet is glad about kind words. Nothing is sent anywhere for that.
     if (isThanks(text)) set({ petCheer: Date.now() });
     const pictures = draft.pictures ?? [];
+    const whole = [text.trim(), ...points.map(pointText)].join(points.length ? "\n\n" : "");
     if (!task) {
+      if (points.length) changeDraft("new", { request: whole, points: [] });
       const id = await saveDraft("new");
       if (id !== undefined) await startRun(id, null, undefined, pictures);
       return;
@@ -291,8 +376,8 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
       return;
     }
     const ok = active
-      ? await sayToRun(task.id, text.trim())
-      : await startRun(task.id, text.trim(), undefined, pictures);
+      ? await sayToRun(task.id, whole)
+      : await startRun(task.id, whole, undefined, pictures);
     if (ok) dropDraft(key);
   };
 
@@ -355,6 +440,35 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
       >
         {suggest.list}
         {!task && draft.files.length > 0 && <Attached files={draft.files} />}
+        {points.length > 0 && (
+          <ul aria-label="Pointed at" className="flex flex-wrap gap-1.5 px-3 pt-3">
+            {points.map((p) => (
+              <li
+                key={p.way}
+                className="fade-in flex h-7 max-w-72 items-center rounded-md bg-track/15 text-sm"
+              >
+                <span
+                  data-tip={pointText(p)}
+                  className="flex min-w-0 items-center gap-1.5 pl-2.5 text-track"
+                >
+                  <MousePointer2 size={12} strokeWidth={2} className="shrink-0" />
+                  <span className="truncate">
+                    {p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}
+                    {p.text && ` "${p.text}"`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove what was pointed at"
+                  onClick={() => changeDraft(key, { points: points.filter((x) => x !== p) })}
+                  className="grid h-full w-7 shrink-0 place-items-center text-muted hover:text-text"
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <PictureRow
           names={draft.pictures ?? []}
           remove={(n) =>
@@ -371,9 +485,13 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
           placeholder={
             active
               ? "Add something while it works"
-              : task
-                ? "Ask for a change or a next step. @ names a file, / shows commands"
-                : `Ask for a change, a fix or an explanation in ${project}. @ names a file`
+              : !folder
+                ? task
+                  ? "Answer, or ask something else"
+                  : "Ask anything, or say what you want to make"
+                : task
+                  ? "Ask for a change or a next step. @ names a file, / shows commands"
+                  : `Ask for a change, a fix or an explanation in ${project}. @ names a file`
           }
           onChange={(e) => {
             changeDraft(key, { request: e.target.value });
@@ -389,13 +507,14 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
           onKeyUp={look}
           onClick={look}
           onBlur={() => setAt(null)}
-          className="field-sizing-content block max-h-[40vh] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-md select-text placeholder:text-muted focus-visible:outline-none"
+          className={`field-sizing-content block max-h-[40vh] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-md select-text placeholder:text-muted focus-visible:outline-none ${task ? "" : "min-h-[72px]"}`}
         />
         <div className="flex h-11 items-center gap-0.5 px-2">
           <AddMenu
             items={[
               {
                 id: "file",
+                disabled: !folder,
                 label: "File from this project",
                 icon: <FileText size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
                 keys: "@",
@@ -442,7 +561,8 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
               e.target.value = "";
             }}
           />
-          <ModePicker />
+          {!task && <PlacePicker />}
+          {folder && <ModePicker />}
           <span className="min-w-0 flex-1" />
           {task && run && <ContextMeter task={task} run={run} />}
           <ModelPicker
@@ -460,7 +580,7 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
                 setStopping(true);
                 if (!(await stopRun(run?.task ?? 0))) setStopping(false);
               }}
-              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-full bg-text text-stage hover:opacity-85 focus-visible:outline-offset-2 disabled:opacity-40"
+              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-md bg-text text-stage hover:opacity-85 focus-visible:outline-offset-2 disabled:opacity-40"
             >
               <Square size={11} fill="currentColor" />
             </button>
@@ -477,7 +597,7 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
               }
               data-keys={sendKey === "enter" ? "Enter" : "Mod+Enter"}
               disabled={!ready}
-              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-full bg-text text-stage hover:opacity-85 focus-visible:outline-offset-2 disabled:bg-hover disabled:text-muted"
+              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-md bg-lamp text-on-lamp transition-[filter,transform] hover:brightness-105 focus-visible:outline-offset-2 active:scale-95 disabled:bg-raised disabled:text-muted"
             >
               <ArrowUp size={17} strokeWidth={2.25} />
             </button>
@@ -485,7 +605,7 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
         </div>
       </form>
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-        <Environment />
+        {folder && <Environment />}
         <NoModel model={model} usable={usable} />
       </div>
       {copied && !!text.trim() && (

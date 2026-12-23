@@ -49,3 +49,20 @@ export const PAINT = {
   text: "#f0eeeb",
   muted: "#a09ca8",
 };
+
+/** Paint for the posters of the starters: they are pictures, the same in every theme. */
+export const POSTER = {
+  garden: "#10231b",
+  leaf: "#6fd18a",
+  apple: "#f0817c",
+  plum: "#2b1836",
+  sea: "#14304a",
+  water: "#2a5478",
+  sky: "#79aef5",
+  clay: "#4a2a18",
+  dusk: "#23264d",
+  talk: "#5865f2",
+  quiet: "#3d4170",
+  straw: "#3d3416",
+  lamp: "#ffc774",
+};

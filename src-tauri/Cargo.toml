@@ -13,3 +13,11 @@ patchbay-core = { path = "../crates/core" }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+
+# To look at a page the agent made in a window of its own that nobody sees. Both
+# are in the program already, because Tauri shows its windows with them.
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+serde_json = "1"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Com"] }

@@ -26,6 +26,23 @@ use std::{
 const MOST_BYTES: u64 = 50 * 1024 * 1024;
 const MOST_AT_ONCE: usize = 32;
 
+/// Lets the user point at a part of the page. It is only added to a page shown
+/// inside the app, never to the file and never in the user's own browser.
+const POINT: &str = include_str!("point.js");
+const POINT_PATH: &str = "/.straycode-point.js";
+
+/// The page with that script at its end.
+fn with_pointing(html: Vec<u8>) -> Vec<u8> {
+    let tag = format!("<script src=\"{POINT_PATH}\"></script>").into_bytes();
+    let end = html
+        .windows(7)
+        .rposition(|w| w.eq_ignore_ascii_case(b"</body>"))
+        .unwrap_or(html.len());
+    let mut out = html;
+    out.splice(end..end, tag);
+    out
+}
+
 struct Shared {
     project: Project,
     closed: RwLock<Closed>,
@@ -208,6 +225,8 @@ fn serve(shared: &Shared, stream: &TcpStream) -> Result<()> {
     let mut first = String::new();
     lines.read_line(&mut first)?;
     let mut host = String::new();
+    // Set by the browser itself; a page can't pretend it.
+    let mut inside = false;
     loop {
         let mut line = String::new();
         if lines.read_line(&mut line)? == 0 || line.trim().is_empty() {
@@ -216,6 +235,9 @@ fn serve(shared: &Shared, stream: &TcpStream) -> Result<()> {
         if let Some((name, value)) = line.split_once(':') {
             if name.eq_ignore_ascii_case("host") {
                 host = value.trim().to_ascii_lowercase();
+            }
+            if name.eq_ignore_ascii_case("sec-fetch-dest") {
+                inside = value.trim() == "iframe";
             }
         }
     }
@@ -232,8 +254,15 @@ fn serve(shared: &Shared, stream: &TcpStream) -> Result<()> {
         return Ok(());
     }
     let path = target.split(['?', '#']).next().unwrap_or("");
-    let found = decoded(path).and_then(|p| find(shared, &p));
+    let found = if path == POINT_PATH {
+        Some(("point.js".into(), POINT.into()))
+    } else {
+        decoded(path).and_then(|p| find(shared, &p))
+    };
     let (status, kind, body) = match found {
+        Some((name, bytes)) if inside && kind(&name).starts_with("text/html") => {
+            ("200 OK", kind(&name), with_pointing(bytes))
+        }
         Some((name, bytes)) => ("200 OK", kind(&name), bytes),
         None => ("404 Not Found", "text/html; charset=utf-8", GONE.into()),
     };
@@ -346,6 +375,35 @@ mod tests {
         assert!(p.address(".env").is_err() && p.address("private.html").is_err());
         assert!(ask(p.port, &host, "POST /").0.starts_with("HTTP/1.1 405"));
         assert_eq!(ask(p.port, &host, "HEAD /").1, "");
+    }
+
+    #[test]
+    fn pointing_is_added_only_inside_the_app() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("index.html");
+        std::fs::write(&file, "<body><h1>Hi</h1></BODY>").unwrap();
+        std::fs::write(t.path().join("a.css"), "</body>").unwrap();
+        let p = Preview::start(Project::open(t.path()).unwrap(), &[]).unwrap();
+        let host = p.shared.host.clone();
+        let plain = ask(p.port, &host, "GET /").1;
+        assert_eq!(plain, "<body><h1>Hi</h1></BODY>", "as in any browser");
+        let framed = |path: &str| {
+            let line = format!("GET {path} HTTP/1.1\r\nSec-Fetch-Dest: iframe\r\nX:");
+            ask(p.port, &host, &line).1
+        };
+        assert_eq!(
+            framed("/"),
+            "<body><h1>Hi</h1><script src=\"/.straycode-point.js\"></script></BODY>"
+        );
+        assert_eq!(framed("/a.css"), "</body>");
+        assert!(ask(p.port, &host, "GET /.straycode-point.js")
+            .1
+            .contains("Straycode"));
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            "<body><h1>Hi</h1></BODY>"
+        );
+        assert_eq!(with_pointing(b"x".to_vec()).last(), Some(&b'>'));
     }
 
     #[test]

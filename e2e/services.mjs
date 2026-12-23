@@ -229,6 +229,7 @@ try {
 
   step("explains what a service means before it takes a key");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await askFirst(page);
   await page.getByRole("textbox", { name: "Describe the task" }).waitFor();
   await toServices();

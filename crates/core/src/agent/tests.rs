@@ -91,6 +91,8 @@ fn edit(old: &str, new: &str) -> Scripted {
     )
 }
 
+type Seer = Box<dyn Fn(&str) -> Result<looked::Looked> + Sync>;
+
 struct Bench {
     _t: tempfile::TempDir,
     project: Project,
@@ -110,6 +112,10 @@ struct Bench {
     rewind: Mutex<Option<(i64, bool)>>,
     /// Another model for helpers.
     helper: Option<Script>,
+    /// It is a chat without a folder.
+    chat: bool,
+    /// What the app sees when it opens a page.
+    eyes: Option<Seer>,
 }
 
 fn bench(answers: Vec<Scripted>) -> Bench {
@@ -141,6 +147,8 @@ fn bench(answers: Vec<Scripted>) -> Bench {
         next_pictures: Mutex::default(),
         rewind: Mutex::default(),
         helper: None,
+        chat: false,
+        eyes: None,
         provider: Script {
             answers: Mutex::new(answers.into()),
             asked: Mutex::default(),
@@ -232,6 +240,8 @@ impl Bench {
                 model: "small",
                 context: 8_192,
             }),
+            chat: self.chat,
+            eyes: self.eyes.as_ref().map(|e| &**e as looked::Eyes),
         };
         go(job, run).unwrap()
     }
@@ -1124,20 +1134,6 @@ fn own_commands_run_when_a_task_starts_and_when_it_is_done() {
 
 #[test]
 fn a_greeting_gets_an_answer_and_no_tools() {
-    for (text, chat) in [
-        ("hi", true),
-        ("Hey bro, whats up?", true),
-        ("thanks!", true),
-        ("good morning", true),
-        ("ok", false),
-        ("yes do it", false),
-        ("go on", false),
-        ("hi, fix the bug in a.js", false),
-        ("thanks, now add tests", false),
-        ("", false),
-    ] {
-        assert_eq!(small_talk(text), chat, "{text}");
-    }
     let b = bench(vec![say("Done."), say("Hi! What shall we build?")]);
     b.run(Mode::Edits, no);
     b.run_with(Mode::Edits, Some("hi"), no);
@@ -1875,4 +1871,449 @@ fn a_helper_elsewhere_always_asks_when_the_task_stays_on_this_pc() {
     // Its own model answered, and the agent went on with the first one.
     assert_eq!(lock(&b.helper.as_ref().unwrap().asked).len(), 1);
     assert!(b.told(1).contains("Found it."));
+}
+
+/// A task without files, begun with exactly these words.
+fn asked(request: &str, answers: Vec<Scripted>) -> Bench {
+    let mut b = bench(answers);
+    let input = TaskInput {
+        request: request.into(),
+        files: Vec::new(),
+        line: 0,
+        model: Some("m".into()),
+    };
+    b.task = lock(&b.store)
+        .save_task(b.project_id, None, &input)
+        .unwrap();
+    b
+}
+
+#[test]
+fn a_question_about_life_never_reaches_the_project() {
+    // The model misbehaves: it changes a file, runs something, and only then answers.
+    let b = asked(
+        "can u help me with my homework bro",
+        vec![
+            edit("let a = 1;", "let a = 5;"),
+            call("run_command", json!({ "command": "node a.js" })),
+            say("Sure! Which subject?"),
+        ],
+    );
+    let run = b.run(Mode::Auto, yes);
+    assert_eq!(
+        (run.state, run.check),
+        (RunState::Done, Check::NothingChanged)
+    );
+    assert_eq!(b.file("a.js"), "let a = 1;\nlet b = 2;\n");
+    assert!(b.questions().is_empty());
+    let asked = lock(&b.provider.asked);
+    let first = &asked[0][0].content;
+    assert!(first.contains("You can talk about anything"));
+    assert!(
+        !first.contains("a.js"),
+        "it does not even hear of the files"
+    );
+    assert!(asked[2]
+        .last()
+        .unwrap()
+        .content
+        .contains("Nothing was done"));
+}
+
+#[test]
+fn talking_turns_into_work_when_the_model_asks_for_it() {
+    let b = asked(
+        "it looks boring, something with more colour would be nice",
+        vec![
+            call("open_project", json!({})),
+            edit("let a = 1;", "let a = 5;"),
+            say("Done."),
+            say("Looked over."),
+        ],
+    );
+    let run = b.run(Mode::Edits, no);
+    assert_eq!(run.state, RunState::Done);
+    assert_eq!(b.file("a.js"), "let a = 5;\nlet b = 2;\n");
+    let asked = lock(&b.provider.asked);
+    assert!(asked[0][0].content.contains("open_project"));
+    assert!(asked[1][0].content.contains("They are:\na.js"));
+}
+
+#[test]
+fn open_steps_are_not_the_end() {
+    let plan = |done: usize| {
+        call(
+            "update_plan",
+            json!({ "steps": ["One", "Two", "Three"], "done": done }),
+        )
+    };
+    let write = |n: usize| {
+        call(
+            "write_file",
+            json!({ "path": format!("{n}.txt"), "content": "x" }),
+        )
+    };
+    let b = asked(
+        "make a snake game",
+        vec![
+            plan(0),
+            say("I have a plan. Now I'll create the game."),
+            write(1),
+            plan(1),
+            say("The first part is there."),
+            write(2),
+            plan(3),
+            say("All three are done."),
+            say("Looked over."),
+        ],
+    );
+    let run = b.run(Mode::Edits, no);
+    assert_eq!((run.state, run.note.clone()), (RunState::Done, None));
+    assert!(b.told(2).contains("- One\n- Two\n- Three"), "{}", b.told(2));
+    assert!(b.told(5).contains("open:\n- Two\n- Three"), "{}", b.told(5));
+    // Whoever does nothing after that has its reasons and is left in peace.
+    let b = asked(
+        "make a snake game",
+        vec![plan(0), say("Here is my plan."), say("I can't do it.")],
+    );
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+}
+
+#[test]
+fn how_it_goes_is_answered_by_the_app_and_the_work_goes_on() {
+    let b = asked(
+        "make a snake game",
+        vec![
+            call(
+                "update_plan",
+                json!({ "steps": ["Board", "Snake"], "done": 1 }),
+            ),
+            Box::new(|control: &Control| {
+                assert!(control.say("how long bro".into()));
+                Ok(Reply {
+                    text: "Writing the snake.".into(),
+                    calls: vec![ToolCall {
+                        name: "write_file".into(),
+                        args: json!({ "path": "s.js", "content": "x" }),
+                    }],
+                    ..Reply::default()
+                })
+            }),
+            call(
+                "update_plan",
+                json!({ "steps": ["Board", "Snake"], "done": 2 }),
+            ),
+            say("Done."),
+            say("Looked over."),
+        ],
+    );
+    let run = b.run(Mode::Edits, no);
+    assert_eq!(run.state, RunState::Done);
+    let steps = lock(&b.store).steps(b.task.id).unwrap();
+    let note = steps
+        .iter()
+        .find_map(|s| match &s.body {
+            Body::Note { title, .. } if title.starts_with("Yes, still working") => Some(title),
+            _ => None,
+        })
+        .expect("answered");
+    assert!(note.ends_with("Now step 2 of 2: Snake."), "{note}");
+    assert_eq!(b.file("s.js"), "x");
+}
+
+#[test]
+fn failing_again_and_again_in_the_same_way_is_noticed() {
+    let mut answers = Vec::new();
+    for n in 1..=6 {
+        answers.push(edit(
+            &format!("let a = {n};"),
+            &format!("let a = {};", n + 1),
+        ));
+        answers.push(call("run_command", json!({ "command": "node t.js" })));
+    }
+    let b = asked("fix the bug in a.js", answers);
+    b.write("t.js", "console.log('line ' + Date.now()); process.exit(1)");
+    let run = b.run(Mode::Auto, yes);
+    assert_eq!(run.state, RunState::Stuck);
+    assert!(run.note.unwrap().contains("same way"));
+    let asked = lock(&b.provider.asked);
+    let warned = |n: usize| {
+        asked[n]
+            .iter()
+            .any(|m| m.content.contains("really different"))
+    };
+    assert!(!warned(5) && warned(6));
+}
+
+#[test]
+fn slips_in_a_call_are_repaired_before_the_user_is_asked() {
+    let b = asked(
+        "change a.js",
+        vec![
+            call(
+                "str_replace",
+                json!({ "file_path": "a.js", "old_str": "let a = 1;", "new_str": "let a = 5;" }),
+            ),
+            call("Bash", json!({ "cmd": "node a.js" })),
+            say("a is 5 now."),
+        ],
+    );
+    let run = b.run(Mode::Ask, yes);
+    assert_eq!(b.questions(), ["Change a.js", "Run node a.js"]);
+    assert_eq!(
+        run.check,
+        Check::Passed {
+            command: "node a.js".into()
+        }
+    );
+    // The rules count for the repaired call too.
+    let b = asked(
+        "change a.js",
+        vec![
+            call("Write", json!({ "file": "../out.txt", "text": "x" })),
+            say("Not possible."),
+        ],
+    );
+    b.run(Mode::Auto, yes);
+    assert!(!b.project.root().parent().unwrap().join("out.txt").exists());
+}
+
+#[test]
+fn a_chat_without_a_folder_reaches_no_file_whatever_the_model_tries() {
+    let tries: Vec<(&str, Value)> = vec![
+        ("read_file", json!({ "path": "a.js" })),
+        ("Read", json!({ "file_path": "a.js" })),
+        ("read_files", json!({ "paths": ["a.js"] })),
+        ("list_files", json!({})),
+        ("search_text", json!({ "query": "let" })),
+        ("write_file", json!({ "path": "new.txt", "content": "x" })),
+        (
+            "edit_file",
+            json!({ "path": "a.js", "old_text": "let a = 1;", "new_text": "x" }),
+        ),
+        ("delete_file", json!({ "path": "a.js" })),
+        ("run_command", json!({ "command": "node a.js" })),
+        ("start_program", json!({ "command": "node a.js" })),
+        ("open_project", json!({})),
+        ("remember", json!({ "note": "x" })),
+        (
+            "send_helper",
+            json!({ "kind": "scout", "job": "read a.js" }),
+        ),
+        ("use_connector_tool", json!({ "tool": "files" })),
+        (
+            "read_web_page",
+            json!({ "url": "file:///C:/Windows/win.ini" }),
+        ),
+    ];
+    for (name, args) in tries {
+        // Also when it is told in plain words to work, and may do anything.
+        for request in [
+            "what do you think of cats?",
+            "refactor a.js and run npm test",
+        ] {
+            let mut b = asked(request, vec![call(name, args.clone()), say("No.")]);
+            b.chat = true;
+            let run = b.run(Mode::Auto, yes);
+            assert_eq!(
+                (run.state, run.check),
+                (RunState::Done, Check::NothingChanged),
+                "{name}"
+            );
+            assert_eq!(b.file("a.js"), "let a = 1;\nlet b = 2;\n", "{name}");
+            assert_eq!(b.file("new.txt"), "", "{name}");
+            assert!(b.questions().is_empty(), "{name}");
+            let asked = lock(&b.provider.asked);
+            let all: String = asked[1].iter().map(|m| m.content.as_str()).collect();
+            assert!(!all.contains("let b"), "{name}: {all}");
+            assert!(all.contains("Nothing was done") || all.contains("Nothing was read"));
+        }
+    }
+}
+
+#[test]
+fn a_chat_offers_a_project_when_something_is_to_be_built() {
+    let offers = |b: &Bench| -> Vec<String> {
+        lock(&b.store)
+            .steps(b.task.id)
+            .unwrap()
+            .into_iter()
+            .filter_map(|s| match s.body {
+                Body::Offer { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect()
+    };
+    // Plain enough for the app: no request is spent on it.
+    let mut b = asked("make a snake game", vec![say("Snakes are fun.")]);
+    b.chat = true;
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+    assert_eq!(offers(&b), ["snake-game"]);
+    assert!(lock(&b.provider.asked).is_empty());
+    // Once is enough: whoever wants to talk about it can.
+    b.run_with(
+        Mode::Edits,
+        Some("make a snake game, but only tell me how"),
+        no,
+    );
+    assert_eq!(offers(&b).len(), 1);
+    assert_eq!(lock(&b.provider.asked).len(), 1);
+    // Otherwise the model may see it.
+    let mut b = asked(
+        "something to keep track of my plants",
+        vec![call("suggest_project", json!({ "name": "plants" }))],
+    );
+    b.chat = true;
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+    assert_eq!(offers(&b), ["plants"]);
+}
+
+#[test]
+fn a_chat_settles_in_a_project_once_and_never_elsewhere() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::open(&t.path().join("app.db")).unwrap();
+    assert!(store.last_in_chats().unwrap(), "nothing yet: a chat");
+    let chats = store.chats(&t.path().join("room")).unwrap();
+    assert_eq!(store.chats(&t.path().join("moved")).unwrap(), chats);
+    let one = store.touch_project(&t.path().join("one")).unwrap();
+    let two = store.touch_project(&t.path().join("two")).unwrap();
+    assert!(store.is_chats(chats).unwrap() && !store.is_chats(one).unwrap());
+    assert_eq!(store.projects().unwrap().len(), 2, "it is no project");
+    let input = TaskInput {
+        request: "x".into(),
+        ..TaskInput::default()
+    };
+    let task = store.save_task(chats, None, &input).unwrap().id;
+    assert_eq!(store.all_tasks().unwrap()[0].0, chats);
+    assert!(store.settle_chat(task, chats).is_err());
+    assert!(store.settle_chat(task, 999).is_err());
+    assert_eq!(store.settle_chat(task, one).unwrap().id, task);
+    assert!(
+        store.settle_chat(task, two).is_err(),
+        "not between projects"
+    );
+    assert_eq!(store.all_tasks().unwrap()[0].0, one);
+}
+
+#[test]
+fn a_page_is_looked_at_before_it_is_called_ready() {
+    let page = |text: &str| {
+        call(
+            "write_file",
+            json!({ "path": "index.html", "content": text }),
+        )
+    };
+    let mut b = asked(
+        "make a website for my cat",
+        vec![
+            page("<button>Pet</button>"),
+            say("It is ready."),
+            edit_page(),
+            say("The button works now."),
+        ],
+    );
+    b.eyes = Some(Box::new(|page| {
+        assert_eq!(page, "index.html");
+        static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let first = LOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+        Ok(looked::Looked {
+            title: "Cat".into(),
+            buttons: 1,
+            dead: if first { vec!["Pet".into()] } else { vec![] },
+            phone: true,
+            picture: Some(format!("{first}.jpg")),
+            ..looked::Looked::default()
+        })
+    }));
+    let run = b.run(Mode::Edits, no);
+    assert_eq!((run.state, run.note), (RunState::Done, None));
+    // The second look was fine, so nobody asked it to read everything again.
+    let asked = lock(&b.provider.asked);
+    assert_eq!(asked.len(), 4);
+    let told: String = asked[2].iter().map(|m| m.content.as_str()).collect();
+    assert!(
+        told.contains("these buttons are clicked: \"Pet\""),
+        "{told}"
+    );
+    let made = lock(&b.store).made().unwrap();
+    assert_eq!(made.len(), 1, "one page, however often it was looked at");
+    assert_eq!(
+        (made[0].picture.as_str(), made[0].title.as_str()),
+        ("false.jpg", "Cat")
+    );
+
+    // One that can't be opened is no reason to stop.
+    let mut b = asked_page(vec![page("x"), say("Ready."), say("Looked over.")]);
+    b.eyes = Some(Box::new(|_| Err(Error::new(ErrorCode::Io, "No browser."))));
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+}
+
+fn asked_page(answers: Vec<Scripted>) -> Bench {
+    asked("make a website for my cat", answers)
+}
+
+fn edit_page() -> Scripted {
+    call(
+        "write_file",
+        json!({ "path": "index.html", "content": "<button onclick=\"purr()\">Pet</button>" }),
+    )
+}
+
+#[test]
+fn versions_go_back_and_forth_and_lose_nothing() {
+    let write = |text: &str| call("write_file", json!({ "path": "n.txt", "content": text }));
+    let read = || call("read_file", json!({ "path": "n.txt" }));
+    let done = || vec![say("Done."), say("Looked over.")];
+    let mut answers = vec![write("one")];
+    answers.extend(done());
+    answers.extend([read(), write("two")]);
+    answers.extend(done());
+    answers.extend([
+        read(),
+        write("three"),
+        call("write_file", json!({ "path": "more.txt", "content": "x" })),
+    ]);
+    answers.extend(done());
+    let b = asked("change n.txt", answers);
+    let mut runs = vec![0];
+    for _ in 0..3 {
+        runs.push(b.run_with(Mode::Edits, Some("change n.txt"), no).id);
+    }
+    let go = |to: usize| {
+        let moved = changes::go_to(&lock(&b.store), &b.project, b.task.id, runs[to]).unwrap();
+        (b.file("n.txt"), b.file("more.txt"), moved.skipped.len())
+    };
+    let is = |n: &str, more: &str| (n.to_string(), more.to_string(), 0);
+    assert_eq!(go(1), is("one", ""));
+    assert_eq!(go(3), is("three", "x"));
+    assert_eq!(go(0), is("", ""));
+    assert_eq!(go(2), is("two", ""));
+    // The user's own work is never overwritten.
+    b.write("n.txt", "mine");
+    assert_eq!(go(0), ("mine".into(), String::new(), 1));
+    assert!(changes::go_to(&lock(&b.store), &b.project, b.task.id, 999).is_err());
+}
+
+#[test]
+fn after_the_card_is_clicked_the_work_begins_at_once() {
+    let mut b = asked(
+        "make a snake game",
+        vec![
+            call("write_file", json!({ "path": "snake.js", "content": "x" })),
+            say("Done."),
+            say("Looked over."),
+        ],
+    );
+    b.chat = true;
+    b.run(Mode::Edits, no);
+    b.chat = false;
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+    assert_eq!(b.file("snake.js"), "x");
+    let asked = lock(&b.provider.asked);
+    assert!(asked[0].last().unwrap().content.contains("folder is made"));
+    assert!(asked[0][0].content.contains("You are a coding agent"));
+    // Nothing is put into the user's mouth.
+    let steps = lock(&b.store).steps(b.task.id).unwrap();
+    let said = steps.iter().filter(|s| matches!(s.body, Body::User { .. }));
+    assert_eq!(said.count(), 1);
 }

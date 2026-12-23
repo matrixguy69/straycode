@@ -77,6 +77,7 @@ try {
 
   step("a real terminal in the project's folder, one key away");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.getByRole("textbox", { name: "Describe the task" }).waitFor();
   await page.keyboard.press("Control+`");
   await terminal.waitFor();

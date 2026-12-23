@@ -2,6 +2,26 @@
 
 Written for people who use the app. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.0 (2026-12-23)
+
+**An AI you can just talk to, that also builds things.**
+
+- It talks about anything first: homework, ideas, texts, advice. It only works on files when you ask for that
+- **Chats without a folder.** The app opens on one box: write, and that's it. Such a chat can't reach any file
+- "Make a snake game" in a chat: one click makes a folder in Documents, and it starts
+- A look of its own: a street at night above the first screen, pixel letters for titles, one warm colour for the main button. "Grey" keeps the old look
+- Every chat of every project on the left, with the ones that need you on top. Work goes on while you talk somewhere else
+- **The app opens what was made and looks at it**: errors, buttons that do nothing, pages that don't fit a phone. What is wrong goes back to the agent before it may say "ready"
+- Finished work is one line and a card with a picture and what was really seen, with ideas for what could come next
+- **Library**: everything you made, as pictures
+- **Starters**: Snake, a pet cat, a school quiz, a page about you, a habit tracker and a chat bot. Play one, then change it by talking
+- **Point at something** in the preview and say what should change
+- **Versions**: small pictures of how it looked after each message, one click back and forth
+- **Push** to GitHub after a commit: only when you click, never by force
+- Asked "how long?" in the middle, it answers at once and goes on; one line says what it does, at which step, and since when
+- Slips of small models are repaired, and going round in circles is noticed sooner
+- Files have a tab of their own in the side panel
+
 ## 0.1.0 (2026-12-23)
 
 First public version. Early: keep a backup of projects that matter.

@@ -226,6 +226,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE projects ADD COLUMN start_command TEXT NOT NULL DEFAULT '';
     ALTER TABLE projects ADD COLUMN done_command TEXT NOT NULL DEFAULT '';
     ",
+    "
+    -- One entry of this list is no project: chats without a folder belong to it.
+    ALTER TABLE projects ADD COLUMN chats INTEGER NOT NULL DEFAULT 0;
+    ",
+    "
+    -- Pictures the app took of pages the agent made, see looked.rs.
+    CREATE TABLE shots (
+        id INTEGER PRIMARY KEY,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        page TEXT NOT NULL,
+        title TEXT NOT NULL,
+        picture TEXT NOT NULL,
+        at INTEGER NOT NULL
+    );
+    CREATE INDEX shots_by_project ON shots(project_id, page, at);
+    ",
 ];
 
 /// When a command of the user's own runs by itself in a project.
@@ -387,7 +405,8 @@ impl Store {
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>> {
         let mut q = self.db.prepare(
-            "SELECT id, path, name FROM projects ORDER BY last_opened DESC, id DESC LIMIT 50",
+            "SELECT id, path, name FROM projects WHERE chats = 0
+             ORDER BY last_opened DESC, id DESC LIMIT 50",
         )?;
         let rows = q.query_map([], |r| {
             let path: String = r.get(1)?;
@@ -399,6 +418,82 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The place of chats without a folder. `room` is an empty folder of the
+    /// app's own; nothing in such a chat can reach a file, see `agent`.
+    pub fn chats(&self, room: &Path) -> Result<i64> {
+        let path = room.to_string_lossy();
+        let old: Option<i64> = self
+            .db
+            .query_row("SELECT id FROM projects WHERE chats = 1", [], |r| r.get(0))
+            .optional()?;
+        const NOW: &str = "CAST(1000 * unixepoch('subsec') AS INTEGER)";
+        Ok(match old {
+            // The data folder may have moved since.
+            Some(id) => self.db.query_row(
+                &format!("UPDATE projects SET path = ?2, last_opened = {NOW} WHERE id = ?1 RETURNING id"),
+                params![id, path],
+                |r| r.get(0),
+            )?,
+            None => self.db.query_row(
+                &format!("INSERT INTO projects (path, name, last_opened, chats) VALUES (?1, 'Chats', {NOW}, 1) RETURNING id"),
+                [path],
+                |r| r.get(0),
+            )?,
+        })
+    }
+
+    pub fn is_chats(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT chats FROM projects WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    /// The user was last in a chat without a folder, or has no project yet.
+    pub fn last_in_chats(&self) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT chats FROM projects ORDER BY last_opened DESC, id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(true))
+    }
+
+    /// The newest tasks of all projects, each with its project.
+    pub fn all_tasks(&self) -> Result<Vec<(i64, bool, Task)>> {
+        let mut q = self.db.prepare(&format!(
+            "SELECT {TASK}, project_id, (SELECT chats FROM projects p WHERE p.id = project_id) AS chat FROM tasks ORDER BY pinned DESC, updated DESC, id DESC LIMIT 400"
+        ))?;
+        let rows = q.query_map([], |r| {
+            Ok((r.get("project_id")?, r.get("chat")?, read_task(r)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// A chat without a folder becomes a task of a project. Never the other
+    /// way, and never between projects: what it says about files would be wrong.
+    pub fn settle_chat(&self, task: i64, project: i64) -> Result<Task> {
+        let moved = self.db.execute(
+            "UPDATE tasks SET project_id = ?2 WHERE id = ?1
+             AND project_id IN (SELECT id FROM projects WHERE chats = 1)
+             AND ?2 IN (SELECT id FROM projects WHERE chats = 0)",
+            [task, project],
+        )?;
+        if moved == 0 {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                "This chat belongs to a project already.",
+            ));
+        }
+        self.task(project, task)
     }
 
     pub fn project_path(&self, id: i64) -> Result<PathBuf> {

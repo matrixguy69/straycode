@@ -66,7 +66,6 @@ export async function boot() {
   try {
     const s = await api.startup();
     set({
-      boot: "ready",
       settings: parseSettings(s.settings),
       projects: s.projects,
       version: s.version,
@@ -75,10 +74,15 @@ export async function boot() {
     void checkOllama();
     void loadServices();
     void loadToday();
+    void loadEverywhere();
     // The core forgets it on every start; the setting remembers.
     if (get().settings.protectCommands) void applyProtection(true);
     const last = s.projects[0];
-    if (get().settings.startup === "last" && last?.available) void openRecent(last.id);
+    if (get().settings.startup === "last" && !s.chats && last?.available) await openRecent(last.id);
+    // Nobody has to choose a folder to say something.
+    if (!get().project) await openChats();
+    // Only now: whoever is quick would be thrown out of what they just opened.
+    set({ boot: "ready" });
   } catch (e) {
     set({ boot: { error: toAppError(e).message } });
   }
@@ -278,34 +282,81 @@ const newTab = (path: string): Tab => ({
   revision: 0,
 });
 
-/** The agent's work would go on unseen, so it has to be stopped first. */
-function busy() {
-  if (!get().running.length) return false;
-  notify("The agent is working in this project. Stop it first.", "error");
-  return true;
-}
+/** The newest conversations of every project. An old list is better than a notice. */
+export const loadEverywhere = () =>
+  api.allTasks().then(
+    (everywhere) => set({ everywhere }),
+    () => {},
+  );
+
+/** Whether something is going on in a project, seen from any other. */
+const worksIn = (project: number) => {
+  const { running, tasks, everywhere, project: here } = get();
+  return running.some((id) =>
+    here?.id === project
+      ? tasks.some((t) => t.id === id)
+      : everywhere.some((e) => e.task.id === id && e.project === project),
+  );
+};
 
 /** Opens a project from any source, after dealing with unsaved work. */
-export async function switchProject(load: () => Promise<OpenedProject | null>) {
-  if (get().opening || busy() || !(await settleUnsaved(get().tabs))) return;
+export async function switchProject(
+  load: () => Promise<OpenedProject | null>,
+  then: {
+    /** The conversation to show, null for a new one. */
+    task?: number | null;
+    /** What is written in the box for something new comes along. */
+    carry?: boolean;
+  } = {},
+): Promise<boolean> {
+  if (get().opening || !(await settleUnsaved(get().tabs))) return false;
+  let written = then.carry ? get().drafts.new : undefined;
+  const began = get().drafts.new?.request ?? "";
+  const { view } = get();
   set({ opening: true });
   try {
+    // It moves on, so it does not wait in its old place as well.
+    if (written) dropDraft("new");
     await flushWorkspace().catch(report);
     const project = await load();
-    if (!project) return;
+    if (!project) {
+      if (written) changeDraft("new", written);
+      return false;
+    }
     const w = parseWorkspace(project.workspace);
     const tasks = await api.listTasks(project.id);
+    const projects = await api.listProjects();
+    // Typed while it was opening: meant for here, so it is not lost.
+    const meanwhile = get().drafts.new;
+    if (meanwhile?.request && meanwhile.request !== began) written = meanwhile;
     buffers.clear();
     recovered = new Map(w.unsaved);
     givenUp.clear();
     const { project: before } = get();
-    if (before && before.id !== project.id) void api.stopPrograms(before.id).catch(() => {});
+    if (before && before.id !== project.id && !before.chats && !worksIn(before.id))
+      void api.stopPrograms(before.id).catch(() => {});
+    if (written) {
+      // Files belong to the project they are in.
+      w.drafts.new = {
+        ...written,
+        points: [],
+        files: before?.id === project.id ? written.files : [],
+      };
+    }
+    const wished = then.task === undefined ? w.task : then.task;
+    // What is going on elsewhere goes on, and is still here to come back to.
+    const { histories, running } = get();
+    const kept = Object.fromEntries(
+      Object.entries(histories).filter(([id]) => running.includes(Number(id))),
+    );
     set({
       review: null,
+      starter: null,
       committing: false,
       programs: [],
       project,
-      view: "agent",
+      // Whoever went somewhere else meanwhile stays there.
+      view: get().view === view ? "agent" : get().view,
       tabs: w.tabs.map(newTab),
       active: w.active,
       front: w.active ? "file" : "info",
@@ -317,29 +368,103 @@ export async function switchProject(load: () => Promise<OpenedProject | null>) {
       cursor: null,
       overview: null,
       tasks,
-      task: tasks.some((t) => t.id === w.task) ? w.task : null,
+      task: tasks.some((t) => t.id === wished) ? (wished ?? null) : null,
       drafts: w.drafts,
-      histories: {},
-      projects: await api.listProjects(),
+      histories: kept,
+      projects,
     });
+    void loadEverywhere();
+    if (project.chats) return true;
     void loadOverview();
     await Promise.all(["", ...w.expanded].map((p) => loadFolder(p)));
     if (w.active) await loadTab(w.active);
+    return true;
   } catch (e) {
+    if (written && !get().drafts.new) changeDraft("new", written);
     report(e);
     api.listProjects().then((projects) => set({ projects }), report);
+    return false;
   } finally {
     set({ opening: false });
   }
 }
 
-export const pickProject = () => switchProject(api.pickProject);
+export const pickProject = () => switchProject(api.pickProject, { carry: isNew() });
 export const openSample = () => switchProject(api.openSample);
-export const openRecent = (id: number) => switchProject(() => api.openProject(id));
+export const openRecent = (id: number, carry = false) =>
+  switchProject(() => api.openProject(id), carry ? { task: null, carry } : {});
+/** Chats without a folder. */
+export const openChats = (carry = false) =>
+  switchProject(api.openChats, carry ? { task: null, carry } : {});
+
+/** Something new is being written, not an answer in a conversation. */
+const isNew = () => get().task === null && !!get().drafts.new?.request.trim();
+
+/** Opens a conversation wherever it belongs. */
+export async function openAnywhere(project: number, id: number) {
+  // Clicked while a project is still opening: a moment later, not never.
+  for (let i = 0; i < 200 && get().opening; i++) await new Promise((r) => setTimeout(r, 25));
+  const { project: here, everywhere } = get();
+  if (here?.id === project) return openTask(id);
+  const chat = everywhere.find((e) => e.project === project)?.chat;
+  await switchProject(() => (chat ? api.openChats() : api.openProject(project)), { task: id });
+}
+
+/** A new conversation without a folder, from wherever the user is. */
+export async function newChat() {
+  if (!get().project?.chats) await openChats();
+  newTask();
+}
+
+/** Makes a starter in a folder of its own and shows it at once: play first. */
+export async function openStarter(id: string) {
+  if (!(await switchProject(() => api.openStarter(id), { task: null }))) return;
+  set({ starter: id, live: true, front: "live", lent: false });
+  if (get().settings.mode === "task")
+    changeSettings({ mode: innerWidth < NARROW ? "code" : "split" });
+}
+
+/** Asks for a name and makes an empty folder for it. */
+export async function startProject() {
+  const answer = await ask({
+    title: "New project",
+    body: "It gets a folder of its own in Documents, Straycode.",
+    input: { label: "Name", value: "" },
+    actions: [{ id: "make", label: "Make project", kind: "primary" }],
+  });
+  const name = answer?.value.trim();
+  if (name) await switchProject(() => api.makeProject(name, null), { task: null, carry: isNew() });
+}
+
+/** The chat goes on in a project of its own, or in one the user has. */
+export async function settleChat(
+  chat: number,
+  place: { name: string } | { project: number } | "pick",
+) {
+  if (place === "pick") {
+    let to: OpenedProject | null = null;
+    return switchProject(
+      async () => {
+        to = await api.pickProject();
+        if (to) await api.settleChat(chat, to.id);
+        return to;
+      },
+      { task: chat },
+    );
+  }
+  return switchProject(
+    async () => {
+      if ("name" in place) return api.makeProject(place.name, chat);
+      await api.settleChat(chat, place.project);
+      return api.openProject(place.project);
+    },
+    { task: chat },
+  );
+}
 
 async function loadOverview() {
   const project = get().project;
-  if (!project) return;
+  if (!project || project.chats) return;
   try {
     const overview = await api.overview(project.id);
     if (get().project?.id === project.id) set({ overview });
@@ -348,34 +473,8 @@ async function loadOverview() {
   }
 }
 
-/** Goes back to the start screen. */
-export async function closeProject() {
-  if (get().opening || busy() || !(await settleUnsaved(get().tabs))) return;
-  await flushWorkspace().catch(report);
-  // Servers of a closed project would run on unseen.
-  const closed = get().project;
-  if (closed) void api.stopPrograms(closed.id).catch(() => {});
-  buffers.clear();
-  recovered.clear();
-  set({
-    review: null,
-    committing: false,
-    programs: [],
-    project: null,
-    view: "agent",
-    tabs: [],
-    active: null,
-    folders: {},
-    expanded: {},
-    selected: null,
-    cursor: null,
-    overview: null,
-    tasks: [],
-    task: null,
-    drafts: {},
-    histories: {},
-  });
-}
+/** Leaves the project for the chats without a folder. */
+export const closeProject = () => openChats();
 
 export async function forgetProject(id: number, name: string) {
   const answer = await ask({
@@ -385,8 +484,10 @@ export async function forgetProject(id: number, name: string) {
   });
   if (!answer) return;
   try {
+    if (get().project?.id === id && !(await openChats())) return;
     await api.forgetProject(id);
     set({ projects: await api.listProjects() });
+    void loadEverywhere();
   } catch (e) {
     report(e);
   }
@@ -500,27 +601,29 @@ export function draftModel(draft: Draft | undefined, models: Models, last: strin
 export const taskName = (t: Pick<Task, "title" | "request">) =>
   t.title ?? t.request.split("\n")[0] ?? "";
 
-async function labelTask(task: Task, title: string, pinned: boolean) {
-  const project = get().project;
-  if (!project) return;
+async function labelTask(task: Task, title: string, pinned: boolean, at = get().project?.id) {
+  if (at === undefined) return;
   try {
-    await api.labelTask(project.id, task.id, title, pinned);
-    const tasks = await api.listTasks(project.id);
-    if (get().project?.id === project.id) set({ tasks });
+    await api.labelTask(at, task.id, title, pinned);
+    void loadEverywhere();
+    if (get().project?.id !== at) return;
+    const tasks = await api.listTasks(at);
+    if (get().project?.id === at) set({ tasks });
   } catch (e) {
     report(e);
   }
 }
 
-export const pinTask = (task: Task) => labelTask(task, task.title ?? "", !task.pinned);
+export const pinTask = (task: Task, at?: number) =>
+  labelTask(task, task.title ?? "", !task.pinned, at);
 
-export async function renameTask(task: Task) {
+export async function renameTask(task: Task, at?: number) {
   const answer = await ask({
-    title: "Rename task",
+    title: "Rename chat",
     input: { label: "Name", value: taskName(task) },
     actions: [{ id: "rename", label: "Rename", kind: "primary" }],
   });
-  if (answer) await labelTask(task, answer.value, task.pinned);
+  if (answer) await labelTask(task, answer.value, task.pinned, at);
 }
 
 export async function pickModel(key: string, model: string) {
@@ -574,20 +677,20 @@ export async function saveDraft(key: string): Promise<number | undefined> {
   }
 }
 
-export async function deleteTask(id: number) {
-  const project = get().project;
-  const task = get().tasks.find((t) => t.id === id);
-  if (!project || !task) return;
+export async function deleteTask(task: Task, at = get().project?.id) {
+  const { id } = task;
+  if (at === undefined) return;
   const answer = await ask({
-    title: "Delete this task?",
+    title: "Delete this chat?",
     body: task.copy
       ? "This task works in its own copy of the project. What it changed there and did not bring into the project is deleted for good, together with its text."
-      : "Its text, everything the agent did for it and the copies for undo are removed for good. Your project files stay as they are.",
-    actions: [{ id: "delete", label: "Delete task", kind: "danger" }],
+      : "Its text, everything the agent did for it and the copies for undo are removed for good. Files in your projects stay as they are.",
+    actions: [{ id: "delete", label: "Delete chat", kind: "danger" }],
   });
   if (!answer) return;
   try {
-    await api.deleteTask(project.id, id);
+    await api.deleteTask(at, id);
+    void loadEverywhere();
     set((s) => ({
       tasks: s.tasks.filter((t) => t.id !== id),
       task: s.task === id ? null : s.task,
@@ -661,7 +764,7 @@ export const openModels = () => set({ view: "settings", settingsPage: "models" }
 
 export async function loadFolder(path: string) {
   const project = get().project;
-  if (!project) return;
+  if (!project || project.chats) return;
   try {
     const folder = await api.listFolder(project.id, path);
     if (get().project?.id !== project.id) return;
@@ -711,7 +814,7 @@ async function reveal(path: string) {
 /** Picks up changes made by other programs. */
 export async function refresh() {
   const project = get().project;
-  if (!project) return;
+  if (!project || project.chats) return;
   void loadOverview();
   await Promise.all(["", ...Object.keys(get().expanded)].map((p) => loadFolder(p)));
   for (const tab of get().tabs) {

@@ -1,0 +1,123 @@
+:root {
+  --night: #1d1330;
+  --card: #2c1e45;
+  --text: #f6ecff;
+  --lamp: #ffc774;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 90%, #55346e, transparent 60%), var(--night);
+  color: var(--text);
+  font: 17px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+main {
+  width: min(380px, 100%);
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  font-size: 34px;
+}
+
+#mood {
+  margin: 4px 0 18px;
+  min-height: 24px;
+  opacity: 0.8;
+}
+
+#cat {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+canvas {
+  width: 252px;
+  height: 196px;
+  image-rendering: pixelated;
+}
+
+#cat:active canvas {
+  transform: scaleY(0.95);
+  transform-origin: bottom;
+}
+
+dl {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+dl div {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  align-items: center;
+  text-align: left;
+}
+
+dd {
+  margin: 0;
+  height: 12px;
+  border-radius: 6px;
+  background: #0003;
+  overflow: hidden;
+}
+
+dd i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: #63c176;
+  transition: width 0.4s;
+}
+
+dd i.low {
+  background: #f0817c;
+}
+
+nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+nav button {
+  border: 0;
+  border-radius: 12px;
+  padding: 14px 0;
+  background: var(--lamp);
+  color: #1d1608;
+  font: 600 17px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+nav button:hover {
+  filter: brightness(1.06);
+}
+
+#rename {
+  margin-top: 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  opacity: 0.7;
+  text-decoration: underline;
+  cursor: pointer;
+}

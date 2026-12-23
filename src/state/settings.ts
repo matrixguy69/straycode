@@ -9,6 +9,7 @@ export const THEMES = [
   "system",
   "dark",
   "light",
+  "grey",
   "midnight",
   "ember",
   "forest",
@@ -50,6 +51,8 @@ export interface Settings {
   starters: boolean;
   /** Tasks in the sidebar on two lines, or only their name. */
   taskRows: "two" | "one";
+  /** Steps of a finished run: one line, or all of them. */
+  finished: "fold" | "open";
   thinking: "fold" | "open" | "hide";
   diffs: "small" | "all" | "none";
   runFacts: boolean;
@@ -126,7 +129,7 @@ export const defaultSettings: Settings = {
   theme: "dark",
   myTheme: null,
   pet: "cat",
-  scene: "stars",
+  scene: "street",
   zoom: 100,
   chatSize: 14,
   chatWidth: "normal",
@@ -136,6 +139,7 @@ export const defaultSettings: Settings = {
   petTalks: true,
   starters: true,
   taskRows: "one",
+  finished: "fold",
   thinking: "fold",
   diffs: "small",
   runFacts: true,
@@ -170,7 +174,7 @@ export const defaultSettings: Settings = {
   sidebarOpen: true,
   sidebarWidth: 280,
   filesOpen: false,
-  since: 9,
+  since: 10,
   split: 0.47,
   panelSide: "right",
   splitDown: 0.6,
@@ -208,6 +212,7 @@ const rules: Record<keyof Settings, Rule> = {
   petTalks: flag,
   starters: flag,
   taskRows: oneOf("two", "one"),
+  finished: oneOf("fold", "open"),
   thinking: oneOf("fold", "open", "hide"),
   diffs: oneOf("small", "all", "none"),
   runFacts: flag,
@@ -270,7 +275,11 @@ export function parseSettings(json: string | null): Settings {
   // Round 9: what surrounds the work is in sight from the start.
   if (((raw.since as number | undefined) ?? 0) < 9) {
     if (out.mode === "task") out.mode = "split";
-    out.since = 9;
+  }
+  // Version 0.2: a look of its own. Whoever had chosen another scene keeps it.
+  if (((raw.since as number | undefined) ?? 0) < 10) {
+    if (out.scene === "stars") out.scene = "street";
+    out.since = 10;
   }
   return out as unknown as Settings;
 }

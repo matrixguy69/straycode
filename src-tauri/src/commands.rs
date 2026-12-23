@@ -29,6 +29,7 @@ use patchbay_core::{
     search::Found,
     signin,
     skills::{self, Skill},
+    starters,
     store::Moment,
     store::{ProjectRow, Task, TaskInput},
     terminal::{self, Terminals},
@@ -191,14 +192,37 @@ impl AppState {
         Ok(())
     }
 
+    /// The folder of a project. Chats without a folder have none, so whatever
+    /// the interface asks to do with files there ends here.
     fn project(&self, id: i64) -> Result<Project> {
-        let path = self.store()?.project_path(id)?;
+        let store = self.store()?;
+        if store.is_chats(id)? {
+            return Err(Error::new(
+                ErrorCode::Invalid,
+                "This chat has no folder. Make a project first.",
+            ));
+        }
+        let path = store.project_path(id)?;
+        drop(store);
         Project::open(&path)
+    }
+
+    /// The empty room chats without a folder run in.
+    fn chat_room(&self) -> Result<PathBuf> {
+        let room = self.dir.join("chats");
+        std::fs::create_dir_all(&room)?;
+        Ok(room)
+    }
+
+    fn is_chats(&self, id: i64) -> Result<bool> {
+        self.store()?.is_chats(id)
     }
 }
 
 #[derive(Serialize)]
 pub struct Startup {
+    /// Go on in the chats without a folder, because the user was there last.
+    chats: bool,
     settings: Option<String>,
     projects: Vec<ProjectRow>,
     version: &'static str,
@@ -211,6 +235,8 @@ pub struct OpenedProject {
     name: String,
     path: String,
     workspace: Option<String>,
+    /// Chats without a folder.
+    chats: bool,
 }
 
 fn check_size(json: &str) -> Result<()> {
@@ -234,13 +260,107 @@ fn open(state: &AppState, path: &Path) -> Result<OpenedProject> {
             .into_owned(),
         path: root.to_string_lossy().into_owned(),
         workspace: store.workspace(id)?,
+        chats: false,
     })
+}
+
+/// Chats without a folder.
+#[tauri::command(async)]
+pub fn open_chats(state: State<'_, AppState>) -> Result<OpenedProject> {
+    let room = state.chat_room()?;
+    let store = state.store()?;
+    let id = store.chats(&room)?;
+    Ok(OpenedProject {
+        id,
+        name: "Chats".into(),
+        path: String::new(),
+        workspace: store.workspace(id)?,
+        chats: true,
+    })
+}
+
+#[derive(Serialize)]
+pub struct Anywhere {
+    project: i64,
+    /// It is a chat without a folder.
+    chat: bool,
+    task: Task,
+}
+
+/// The newest conversations of all projects, for the list on the left.
+#[tauri::command(async)]
+pub fn all_tasks(state: State<'_, AppState>) -> Result<Vec<Anywhere>> {
+    let all = state.store()?.all_tasks()?;
+    Ok(all
+        .into_iter()
+        .map(|(project, chat, task)| Anywhere {
+            project,
+            chat,
+            task,
+        })
+        .collect())
+}
+
+/// A folder of its own for something new, in the user's documents. With
+/// `chat`, that chat goes on there. The interface gives a name, never a place.
+#[tauri::command(async)]
+pub fn make_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    chat: Option<i64>,
+) -> Result<OpenedProject> {
+    if let Some(chat) = chat {
+        state.resting(chat)?;
+    }
+    let home = new_home(&app, &state)?;
+    let folder = sample::new_folder(&home, &name)?;
+    let opened = open(&state, &folder)?;
+    if let Some(chat) = chat {
+        state.store()?.settle_chat(chat, opened.id)?;
+    }
+    Ok(opened)
+}
+
+/// A small thing that already works, in a folder of its own.
+#[tauri::command(async)]
+pub fn open_starter(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    starter: String,
+) -> Result<OpenedProject> {
+    let folder = starters::make(&new_home(&app, &state)?, &starter)?;
+    open(&state, &folder)
+}
+
+/// Where new projects are made: Documents, or beside the data in tests.
+fn new_home(app: &AppHandle, state: &AppState) -> Result<PathBuf> {
+    if std::env::var_os("PATCHBAY_DATA_DIR").is_some() {
+        return Ok(state.dir.join("projects"));
+    }
+    let documents = app.path().document_dir().map_err(|_| {
+        Error::new(
+            ErrorCode::NotFound,
+            "Windows did not say where your documents are. Choose a folder instead.",
+        )
+    })?;
+    Ok(documents.join("Straycode"))
+}
+
+/// A chat without a folder goes on in a project the user has.
+#[tauri::command(async)]
+pub fn settle_chat(state: State<'_, AppState>, chat: i64, project: i64) -> Result<()> {
+    state.resting(chat)?;
+    state.project(project)?;
+    state.store()?.settle_chat(chat, project)?;
+    Ok(())
 }
 
 #[tauri::command(async)]
 pub fn startup(state: State<'_, AppState>) -> Result<Startup> {
     let store = state.store()?;
     Ok(Startup {
+        chats: store.last_in_chats()?,
         settings: store.setting("ui")?,
         projects: store.projects()?,
         version: env!("CARGO_PKG_VERSION"),
@@ -540,7 +660,8 @@ pub fn run_task(
         ensure_protection(&state.dir)?;
     }
     let control = Arc::new(Control::default());
-    let writes = options.mode != agent::policy::Mode::Plan;
+    let chats = state.is_chats(id)?;
+    let writes = !chats && options.mode != agent::policy::Mode::Plan;
     let fresh;
     {
         let mut active = state.active();
@@ -561,7 +682,7 @@ pub fn run_task(
         let taken = active
             .iter()
             .any(|a| a.project == id && !a.copy && a.writes);
-        fresh = !task.copy && writes && taken;
+        fresh = !task.copy && writes && taken && !chats;
         active.push(Active {
             task: task.id,
             project: id,
@@ -601,6 +722,7 @@ fn run_task_in(
     let programs = state.programs.clone();
     let connectors = state.connectors.clone();
     let connector_keys = state.keys();
+    let chat = state.is_chats(id)?;
     let chosen = match task.model.as_deref() {
         Some(auto::AUTO) => {
             let text = message.as_deref().unwrap_or(&task.request);
@@ -622,7 +744,9 @@ fn run_task_in(
             a.local = true;
         }
     }
-    let project = if fresh {
+    let project = if chat {
+        Project::open(&state.chat_room()?)?
+    } else if fresh {
         let copy = copies::make(&state.project(id)?, &state.dir.join("copies"), task.id)?;
         copies::keep(&*state.store()?, task.id, &copy)?;
         copy.project
@@ -695,6 +819,8 @@ fn run_task_in(
                 .map(|c| format!("{}: {ONLY_HERE}", c.name))
                 .collect();
             all.retain(|c| !(private && c.online));
+            // A program on this PC could read files; a service elsewhere can't.
+            all.retain(|c| !chat || c.online);
             let (offered, mut problems) = connectors.offer(&all, &project);
             problems.extend(shut);
             (offered, problems)
@@ -714,6 +840,23 @@ fn run_task_in(
             let context = provider.room(&model, context).ok()?;
             Some((provider, model, context))
         });
+        // A page it made is opened and looked at before it may say it is ready.
+        let closed = options.closed.clone();
+        let eyes = |page: &str| -> Result<agent::looked::Looked> {
+            let state = app.state::<AppState>();
+            let address = state.previews.address(project.clone(), page, &closed)?;
+            let seen = crate::look::look(&app, &address)?;
+            Ok(agent::looked::Looked {
+                page: page.into(),
+                picture: pictures::save_bytes(&pictures_dir, &seen.picture).ok(),
+                title: seen.title,
+                errors: seen.errors,
+                buttons: seen.buttons,
+                dead: seen.dead,
+                phone: seen.phone,
+                blank: seen.blank,
+            })
+        };
         let ended = agent::go(
             Job {
                 store: &store,
@@ -728,6 +871,8 @@ fn run_task_in(
                 connectors: &offered,
                 pictures: &pictures_dir,
                 connector_problems: &problems,
+                chat,
+                eyes: Some(&eyes),
                 helper: own
                     .as_ref()
                     .map(|(provider, model, context)| agent::HelperModel {
@@ -899,8 +1044,13 @@ pub fn model_view(
     task: i64,
     options: Options,
 ) -> Result<ModelView> {
-    let project = state.place(id, task)?;
     let options = options.bounded();
+    let chat = state.is_chats(id)?;
+    let project = if chat {
+        Project::open(&state.chat_room()?)?
+    } else {
+        state.place(id, task)?
+    };
     let (steps, (here, use_file), request, memory) = {
         let store = state.store()?;
         let request = store.task(id, task)?.request;
@@ -915,10 +1065,29 @@ pub fn model_view(
         planning: options.mode == agent::policy::Mode::Plan,
         memory,
     };
-    let system = context::system(&project, &wishes, &Closed::new(&options.closed), &request);
+    let kind = agent::kind(&steps, options.mode);
+    let closed = Closed::new(&options.closed);
+    let kind = if chat {
+        kind.min(agent::intent::Kind::Talk)
+    } else {
+        kind
+    };
+    let system = agent::rules(
+        kind,
+        (!chat).then_some(&project),
+        &wishes,
+        &closed,
+        &request,
+    );
     let messages = context::messages(&system, &steps);
     let on = agent::skills_for(&project, id, &options);
-    let specs = agent::offered(options.mode, options.context, &options, &on, &[]);
+    let specs = if chat {
+        agent::chat_tools(kind, &[])
+    } else {
+        agent::tools_for(kind, &[], || {
+            agent::offered(options.mode, options.context, &options, &on, &[])
+        })
+    };
     Ok(ModelView {
         parts: context::parts(&messages, &specs),
         messages,
@@ -1037,12 +1206,13 @@ pub fn picture(state: State<'_, AppState>, name: String) -> Result<String> {
 #[tauri::command(async)]
 pub fn skills(state: State<'_, AppState>, id: i64, chosen: Vec<String>) -> Result<Vec<Skill>> {
     let home = skills::home();
-    Ok(skills::all(
-        &state.project(id)?,
-        id,
-        home.as_deref(),
-        &chosen,
-    ))
+    // Without a folder there are only the app's own and the user's.
+    let project = if state.is_chats(id)? {
+        Project::open(&state.chat_room()?)?
+    } else {
+        state.project(id)?
+    };
+    Ok(skills::all(&project, id, home.as_deref(), &chosen))
 }
 
 /// Connectors (MCP) the user added.
@@ -1338,6 +1508,20 @@ pub fn drop_part(
     changes::drop_part(&store, &project, task, &path, &version, part)
 }
 
+/// Puts the project where it was after one of a chat's runs; 0 is before it.
+#[tauri::command(async)]
+pub fn go_to_version(state: State<'_, AppState>, id: i64, task: i64, run: i64) -> Result<Moved> {
+    let project = state.settled(id, task)?;
+    let store = state.store()?;
+    changes::go_to(&store, &project, task, run)
+}
+
+/// Everything that was made here and has a picture.
+#[tauri::command(async)]
+pub fn library(state: State<'_, AppState>) -> Result<Vec<agent::looked::Made>> {
+    state.store()?.made()
+}
+
 #[tauri::command(async)]
 pub fn undo_task(
     state: State<'_, AppState>,
@@ -1592,6 +1776,24 @@ pub fn git_commit(
 ) -> Result<String> {
     state.idle(id)?;
     git::commit(&state.project(id)?, &message, &paths, who.as_ref())
+}
+
+/// Where the project would be sent. Nothing leaves this PC for that.
+#[tauri::command(async)]
+pub fn git_away(state: State<'_, AppState>, id: i64) -> Result<git::Away> {
+    git::away(&state.project(id)?)
+}
+
+#[tauri::command(async)]
+pub fn git_connect(state: State<'_, AppState>, id: i64, address: String) -> Result<()> {
+    git::connect(&state.project(id)?, &address)
+}
+
+/// Sends the commits of this branch, after a click, to the address on the screen.
+#[tauri::command(async)]
+pub fn git_push(state: State<'_, AppState>, id: i64, address: String) -> Result<git::Away> {
+    state.idle(id)?;
+    git::push(&state.project(id)?, &address)
 }
 
 #[tauri::command(async)]

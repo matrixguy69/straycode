@@ -38,7 +38,7 @@ function slashCommands(
           },
           {
             name: "review",
-            detail: "See everything this task changed",
+            detail: "See everything this chat changed",
             run: () => openPanel("changes", task.id),
           },
           {
@@ -76,7 +76,7 @@ function slashCommands(
       detail: "Commit changes with Git",
       run: () => set({ committing: true }),
     },
-    { name: "new", detail: "Start a new task", run: newTask },
+    { name: "new", detail: "Start a new chat", run: newTask },
     { name: "usage", detail: "Tokens, time and changes so far", run: () => openSettings("usage") },
     {
       name: "memory",

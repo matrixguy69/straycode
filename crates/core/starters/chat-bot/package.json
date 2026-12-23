@@ -1,0 +1,8 @@
+{
+  "name": "chat-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node bot.js"
+  }
+}

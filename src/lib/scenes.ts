@@ -1,4 +1,4 @@
-export const SCENES = ["stars", "aurora", "rain", "embers", "fireflies"] as const;
+export const SCENES = ["street", "stars", "aurora", "rain", "embers", "fireflies"] as const;
 export type SceneKind = (typeof SCENES)[number];
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, time: number) => void;
@@ -25,6 +25,8 @@ export function painter(kind: SceneKind, colour: (name: string) => string): Pain
   const warm = colour("--warn");
   const track = colour("--track");
   switch (kind) {
+    case "street":
+      return street(colour);
     case "stars": {
       const all = many(110);
       return (ctx, w, h, t) => {
@@ -112,4 +114,114 @@ export function painter(kind: SceneKind, colour: (name: string) => string): Pain
       };
     }
   }
+}
+
+/** Height of the street, in points of the screen. */
+export const STREET = 300;
+
+/**
+ * Houses at night with a moon, or a morning in light themes. The houses are
+ * drawn once for a size and then only copied; what moves are a few stars and
+ * the light in one window or another.
+ */
+function street(colour: (name: string) => string): Paint {
+  const [sky, far, near, ridge] = ["--sky", "--far", "--near", "--ridge"].map(colour) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const lamp = colour("--lamp");
+  const text = colour("--text");
+  const track = colour("--track");
+  const night = colour("--night") !== "0";
+  let still: OffscreenCanvas | null = null;
+  let stars: { x: number; y: number; c: string; a: number }[] = [];
+  let panes: { x: number; y: number; a: number }[] = [];
+  const build = (w: number, h: number) => {
+    // One pixel of the drawing, in points: always a whole number, so it stays sharp.
+    const u = Math.max(4, Math.round(w / 230));
+    const cols = Math.ceil(w / u);
+    const rows = Math.ceil(h / u);
+    const next = numbers(4711);
+    const int = (n: number) => Math.floor(next() * n);
+    const page = new OffscreenCanvas(w, h);
+    const ctx = page.getContext("2d");
+    if (!ctx) return page;
+    const dot = (x: number, y: number, a: number, b: number, c: string) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x * u, y * u, a * u, b * u);
+    };
+    dot(0, 0, cols, rows, sky);
+    stars = [];
+    panes = [];
+    if (night) {
+      for (let i = 0; i < cols * 0.42; i++) {
+        const x = int(cols);
+        const y = int(rows * 0.66);
+        const c = [track, track, text][i % 3] ?? text;
+        if (i % 4 === 0) stars.push({ x: x * u, y: y * u, c, a: next() });
+        else {
+          ctx.globalAlpha = 0.25 + next() * 0.4;
+          dot(x, y, 1, 1, c);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    // The moon, or the sun behind the houses.
+    const mx = Math.round(cols * 0.88);
+    const round = [5, 7, 9, 11, 11, 11, 11, 9, 7, 5];
+    const disc = night ? "#efe6cb" : lamp;
+    for (const [y, a] of round.entries()) dot(mx - Math.floor(a / 2), 4 + y, a, 1, disc);
+    if (night) {
+      dot(mx - 3, 7, 3, 2, "#d8cda9");
+      dot(mx + 1, 10, 2, 2, "#d8cda9");
+    }
+    for (let x = 0; x < cols; ) {
+      const a = 8 + int(9);
+      const b = 10 + int(13);
+      dot(x, rows - b, a, b, far);
+      x += a;
+    }
+    for (let x = -3; x < cols; ) {
+      const a = 10 + int(12);
+      const b = 5 + int(12);
+      const y = rows - b;
+      dot(x, y, a, b, near);
+      dot(x, y, a, 1, ridge);
+      if (next() > 0.55) dot(x + 2, y - 3, 2, 3, near);
+      for (let py = y + 2; py < rows - 1; py += 3) {
+        for (let px = x + 2; px < x + a - 1; px += 3) {
+          if (next() < 0.64) continue;
+          if (next() < 0.16) panes.push({ x: px * u, y: py * u, a: next() });
+          else {
+            ctx.globalAlpha = night ? 0.45 + next() * 0.5 : 0.5;
+            dot(px, py, 1, 1, lamp);
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
+      x += a;
+    }
+    return page;
+  };
+  return (ctx, w, h, t) => {
+    if (!still || still.width !== w || still.height !== h) still = build(w, h);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(still, 0, 0);
+    const u = Math.max(4, Math.round(w / 230));
+    for (const s of stars) {
+      ctx.fillStyle = s.c;
+      ctx.globalAlpha = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin(t * (0.5 + s.a) + s.a * 40));
+      ctx.fillRect(s.x, s.y, u, u);
+    }
+    ctx.fillStyle = lamp;
+    for (const p of panes) {
+      // Somebody comes home, somebody goes to bed.
+      if (Math.sin(t * 0.07 + p.a * 60) < -0.2) continue;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(p.x, p.y, u, u);
+    }
+    ctx.globalAlpha = 1;
+  };
 }

@@ -1,6 +1,7 @@
 import type { Text } from "@codemirror/state";
 import { create } from "zustand";
 import type {
+  Anywhere,
   Entry,
   Eol,
   OllamaStatus,
@@ -13,6 +14,7 @@ import type {
   TaskHistory,
   Today,
 } from "../lib/api";
+import type { Point } from "../lib/point";
 import type { Front } from "./panel";
 import { defaultSettings, type Settings } from "./settings";
 
@@ -62,6 +64,8 @@ export interface Draft {
   files: string[];
   /** Pictures added to the message, by their kept names. */
   pictures?: string[];
+  /** Parts of the page the user pointed at in the preview. */
+  points?: Point[];
   /** Undefined until the user picks one; then the model picked last is offered. */
   model?: string | null;
 }
@@ -79,6 +83,9 @@ export interface Shared {
   passed: boolean;
 }
 
+/** What fills the window beside the sidebar. */
+export type View = "agent" | "settings" | "library" | "starters";
+
 export interface State {
   boot: "loading" | "ready" | { error: string };
   version: string;
@@ -87,9 +94,15 @@ export interface State {
   projects: ProjectRow[];
   project: OpenedProject | null;
   opening: boolean;
-  view: "agent" | "settings";
+  view: View;
   settingsPage: string;
   tasks: Task[];
+  /** The newest conversations of every project, for the list on the left. */
+  everywhere: Anywhere[];
+  /** The starter this project was just made from, for ideas what to change. */
+  starter: string | null;
+  /** Projects in the sidebar the user opened or closed. The one in use is open. */
+  unfolded: Record<number, boolean>;
   /** The task on screen, or null for a new one. */
   task: number | null;
   /** Two conversations side by side, left and right; `task` is the one in use. */
@@ -170,6 +183,9 @@ export const useApp = create<State>()(() => ({
   view: "agent",
   settingsPage: "general",
   tasks: [],
+  everywhere: [],
+  starter: null,
+  unfolded: {},
   seen: {},
   petCheer: 0,
   task: null,
@@ -224,7 +240,12 @@ export const MOST_RUNS = 3;
 
 /** A run is changing files in the project itself, not in a copy. */
 export const projectBusy = (s: State) =>
-  s.running.some((id) => !s.tasks.find((t) => t.id === id)?.copy);
+  !s.project?.chats &&
+  // Work in another project is no reason to wait here.
+  s.running.some((id) => s.tasks.some((t) => t.id === id && !t.copy));
+
+/** There are files to work on. Chats without a folder have none. */
+export const hasFolder = (s: State) => !!s.project && !s.project.chats;
 
 /** A task may start or go on. */
 export const mayStart = (s: State, task?: number) =>

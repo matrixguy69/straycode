@@ -2,7 +2,8 @@
 //!
 //! A project somebody downloaded can carry Git settings that start programs. So
 //! its own settings are read first, which starts nothing, and those that could
-//! run something are refused or switched off. Nothing here uses the internet.
+//! run something are refused or switched off. Only `push` uses the internet:
+//! after a click of the user, to the one address that was shown, never by force.
 //!
 //! Commits are put together with Git's basic commands instead of `git commit`:
 //! exactly the chosen files go in, and what else was staged stays staged.
@@ -27,6 +28,8 @@ use std::{
 };
 
 const TIME_LIMIT: Duration = Duration::from_secs(60);
+/// Sending may take longer, and somebody may have to sign in first.
+const PUSH_LIMIT: Duration = Duration::from_secs(5 * 60);
 const MAX_OUTPUT: u64 = 32 * 1024 * 1024;
 /// More changed files than this is nearly always a missing .gitignore.
 const MAX_FILES: usize = 2000;
@@ -183,7 +186,11 @@ impl<'a> Git<'a> {
         command
     }
 
-    fn run(&self, mut command: Command, input: &[u8]) -> Result<Output> {
+    fn run(&self, command: Command, input: &[u8]) -> Result<Output> {
+        self.run_for(command, input, TIME_LIMIT)
+    }
+
+    fn run_for(&self, mut command: Command, input: &[u8], limit: Duration) -> Result<Output> {
         command.stdin(if input.is_empty() {
             Stdio::null()
         } else {
@@ -211,7 +218,7 @@ impl<'a> Git<'a> {
         let status = loop {
             match child.try_wait()? {
                 Some(status) => break Some(status),
-                None if began.elapsed() > TIME_LIMIT => break None,
+                None if began.elapsed() > limit => break None,
                 None => std::thread::sleep(Duration::from_millis(4)),
             }
         };
@@ -224,7 +231,7 @@ impl<'a> Git<'a> {
         let Some(status) = status else {
             return Err(Error::new(
                 ErrorCode::Io,
-                "Git took longer than a minute and was stopped.",
+                "Git took too long and was stopped.",
             ));
         };
         if out.len() as u64 > MAX_OUTPUT {
@@ -660,6 +667,271 @@ pub fn harmless(project: &Project) -> bool {
     check(&git).is_ok_and(|own| own.iter().all(|(_, k, v)| known(k, v)) && !has_hooks(&git, &own))
 }
 
+/// Where a project can be sent, and how much is new.
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct Away {
+    pub branch: Option<String>,
+    /// The address, for people: without a name or key in it.
+    pub address: Option<String>,
+    /// Commits that are not there yet. `None`: the branch was never sent.
+    pub ahead: Option<usize>,
+    /// Why it can't be sent from here.
+    pub blocked: Option<String>,
+}
+
+/// Only plain addresses: `https://host/path`, `ssh://git@host/path` or
+/// `git@host:path`. Nothing that names a program, a file or a key.
+fn address(url: &str) -> Result<String> {
+    let bad = || {
+        invalid(
+            "This address can't be used. It should look like https://github.com/name/project.git",
+        )
+    };
+    let url = url.trim();
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~/%+".contains(c))
+    };
+    let host = |s: &str| {
+        s.contains('.')
+            && !s.starts_with(['-', '.'])
+            && s.split(':').count() <= 2
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-.:".contains(c))
+    };
+    let named = |s: &str| -> bool {
+        let who = s.split_once('@').map_or("", |(who, _)| who);
+        !who.is_empty()
+            && !who.starts_with('-')
+            && who
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    if url.len() > 300 || url.contains("..") {
+        return Err(bad());
+    }
+    let good = if let Some(rest) = url.strip_prefix("https://") {
+        rest.split_once('/')
+            .is_some_and(|(h, p)| host(h) && plain(p))
+    } else if let Some(rest) = url.strip_prefix("ssh://") {
+        rest.split_once('/').is_some_and(|(h, p)| {
+            named(h) && h.split_once('@').is_some_and(|(_, h)| host(h)) && plain(p)
+        })
+    } else {
+        !url.contains("://")
+            && url.split_once(':').is_some_and(|(h, p)| {
+                named(h) && h.split_once('@').is_some_and(|(_, h)| host(h)) && plain(p)
+            })
+    };
+    if good {
+        Ok(url.into())
+    } else {
+        Err(bad())
+    }
+}
+
+/// The remote the branch belongs to, and its address.
+fn remote(own: &[(String, String, String)], branch: &str) -> Option<(String, String)> {
+    let last = |wanted: &str| {
+        own.iter()
+            .rev()
+            .find(|(_, k, _)| k == wanted)
+            .map(|(.., v)| v.clone())
+    };
+    let named = last(&format!("branch.{}.remote", branch.to_lowercase()));
+    let name = named.unwrap_or_else(|| "origin".into());
+    let url = last(&format!("remote.{}.url", name.to_lowercase()))?;
+    Some((name, url))
+}
+
+/// Settings that change what a push does would have to be understood first.
+fn odd(own: &[(String, String, String)]) -> Option<String> {
+    let fine = |key: &str| {
+        [
+            "core.repositoryformatversion",
+            "core.filemode",
+            "core.bare",
+            "core.logallrefupdates",
+            "core.symlinks",
+            "core.ignorecase",
+            "core.autocrlf",
+            "core.eol",
+            "core.longpaths",
+            "core.hookspath",
+            "user.name",
+            "user.email",
+            "pull.rebase",
+        ]
+        .contains(&key)
+            || key.starts_with("branch.")
+            || key.starts_with("remote.") && (key.ends_with(".url") || key.ends_with(".fetch"))
+    };
+    own.iter()
+        .find(|(_, k, _)| !fine(k))
+        .map(|(_, k, _)| k.clone())
+}
+
+fn uses_lfs(project: &Project) -> bool {
+    fs::read_to_string(project.root().join(".gitattributes"))
+        .is_ok_and(|t| t.contains("filter=lfs"))
+}
+
+/// What a push would do right now. Asks nobody on the internet.
+pub fn away(project: &Project) -> Result<Away> {
+    let git = ready(project)?;
+    let own = check(&git)?;
+    let found = look(&git)?;
+    let mut out = Away {
+        branch: found.branch.clone(),
+        ..Away::default()
+    };
+    let (Some(branch), Some(_)) = (found.branch, found.head) else {
+        out.blocked = Some("There is no commit yet. Commit first.".into());
+        return Ok(out);
+    };
+    let Some((name, url)) = remote(&own, &branch) else {
+        return Ok(out);
+    };
+    match address(&url) {
+        Ok(url) => out.address = Some(url),
+        Err(_) => {
+            out.blocked = Some(
+                "The address of this project is not one the app sends to. Use Git in a terminal."
+                    .into(),
+            );
+            return Ok(out);
+        }
+    }
+    if let Some(key) = odd(&own) {
+        out.blocked = Some(format!(
+            "This project has a Git setting the app does not know ({key}). Use Git in a terminal."
+        ));
+    } else if uses_lfs(project) {
+        out.blocked =
+            Some("This project uses Git LFS for large files. Push it in a terminal.".into());
+    }
+    let there = format!("refs/remotes/{name}/{branch}");
+    let known = git.run(git.here(&["rev-parse", "--verify", "--quiet", &there]), b"")?;
+    if known.ok {
+        let range = format!("{there}..HEAD");
+        let n = git.word(git.here(&["rev-list", "--count", &range, "--"]), b"")?;
+        out.ahead = n.parse().ok();
+    }
+    Ok(out)
+}
+
+/// Remembers where the project goes. Only when it has no such place yet.
+pub fn connect(project: &Project, url: &str) -> Result<()> {
+    let url = address(url)?;
+    let git = ready(project)?;
+    let own = check(&git)?;
+    if own.iter().any(|(_, k, _)| k == "remote.origin.url") {
+        return Err(invalid("This project has an address already."));
+    }
+    git.must(git.here(&["remote", "add", "--", "origin", &url]), b"")?;
+    Ok(())
+}
+
+/// What went wrong, in words, and never with a name or key from an address.
+fn push_problem(said: &str) -> String {
+    let low = said.to_lowercase();
+    let has = |all: &[&str]| all.iter().any(|s| low.contains(s));
+    if has(&["non-fast-forward", "fetch first", "[rejected]"]) {
+        "There are commits over there that you don't have here. Nothing was overwritten. Get them first with \"git pull\" in a terminal.".into()
+    } else if has(&[
+        "authentication failed",
+        "could not read username",
+        "permission denied",
+        "403",
+        "terminal prompts disabled",
+    ]) {
+        "You are not signed in there, or may not send to this project. Nothing was sent.".into()
+    } else if has(&["not found", "does not exist"]) {
+        "There is no project at this address, or you may not see it. Nothing was sent.".into()
+    } else if has(&[
+        "could not resolve",
+        "unable to access",
+        "timed out",
+        "connection",
+    ]) {
+        "The address can't be reached. Are you online? Nothing was sent.".into()
+    } else if has(&["host key verification"]) {
+        "This PC has never spoken to that server with SSH. Connect once in a terminal first.".into()
+    } else if has(&["push protection", "secret"]) {
+        "The other side found a password or key in your commits and did not take them.".into()
+    } else {
+        let line = said
+            .lines()
+            .find(|l| {
+                l.starts_with("fatal:") || l.starts_with("error:") || l.starts_with("remote: error")
+            })
+            .or(said.lines().next())
+            .unwrap_or("nothing");
+        // "https://name:key@host" must never reach the screen.
+        let clean: Vec<String> = line
+            .split_whitespace()
+            .map(|w| match (w.find("://"), w.rfind('@')) {
+                (Some(a), Some(b)) if a < b => format!("{}{}", &w[..a + 3], &w[b + 1..]),
+                _ => w.into(),
+            })
+            .collect();
+        format!(
+            "Git said: {}",
+            clean.join(" ").chars().take(300).collect::<String>()
+        )
+    }
+}
+
+/// Sends the commits of the current branch to the address the user was shown.
+/// `seen` is that address: if the project says something else by now, nothing
+/// is sent. Never by force, no tags, no other branches.
+pub fn push(project: &Project, seen: &str) -> Result<Away> {
+    let plan = away(project)?;
+    if let Some(why) = plan.blocked {
+        return Err(invalid(why));
+    }
+    if plan.address.as_deref() != Some(seen) {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            "The address of this project changed. Look at it again first.",
+        ));
+    }
+    let branch = plan.branch.unwrap_or_default();
+    push_to(project, seen, &branch, "https:ssh")?;
+    away(project)
+}
+
+fn push_to(project: &Project, url: &str, branch: &str, ways: &str) -> Result<()> {
+    let git = ready(project)?;
+    let own = check(&git)?;
+    let head = git.word(git.here(&["rev-parse", "--verify", "HEAD"]), b"")?;
+    let what = format!("{head}:refs/heads/{branch}");
+    // The address itself, not its name: so no setting can send it elsewhere.
+    let mut command = git.here(&[
+        "push",
+        "--porcelain",
+        "--no-verify",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        "--",
+        url,
+        &what,
+    ]);
+    command.env("GIT_ALLOW_PROTOCOL", ways);
+    let done = git.run_for(command, b"", PUSH_LIMIT)?;
+    if !done.ok {
+        let said = format!("{}\n{}", done.problem, String::from_utf8_lossy(&done.out));
+        return Err(Error::new(ErrorCode::Io, push_problem(&said)));
+    }
+    // So that the app knows from now on what is there.
+    if let Some((name, _)) = remote(&own, branch) {
+        let there = format!("refs/remotes/{name}/{branch}");
+        git.run(git.here(&["update-ref", &there, &head]), b"")?;
+    }
+    Ok(())
+}
+
 fn ready(project: &Project) -> Result<Git<'_>> {
     let git = Git::find(project)?
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "Git is not installed on this PC."))?;
@@ -949,6 +1221,146 @@ mod tests {
 
     fn paths(all: &[&str]) -> Vec<String> {
         all.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn only_plain_addresses_are_sent_to() {
+        for good in [
+            "https://github.com/me/cat.git",
+            "https://git.example.org:8443/a/b",
+            "git@github.com:me/cat.git",
+            "ssh://git@example.org:22/me/cat.git",
+        ] {
+            assert_eq!(address(good).unwrap(), good);
+        }
+        for bad in [
+            "",
+            "https://me:key@github.com/me/cat.git",
+            "https://key@github.com/me/cat.git",
+            "http://github.com/me/cat.git",
+            "ext::sh -c calc",
+            "file:///C:/x",
+            "C:/x",
+            "\\\\server\\x",
+            "//server/x",
+            "-oProxyCommand=calc@x.y:z",
+            "git@-oProxyCommand=calc:z",
+            "ssh://-oProxyCommand=calc/x",
+            "https://github.com/../x",
+            "https://github.com/a b",
+            "https://github.com/a\n--force",
+            "https://localhost/x",
+        ] {
+            assert!(address(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sends_the_branch_and_never_overwrites_what_is_there() {
+        let t = T::new();
+        assert_eq!(away(&t.p).unwrap().address, None, "nowhere to go yet");
+        connect(&t.p, "https://github.com/me/cat.git").unwrap();
+        assert!(connect(&t.p, "https://github.com/me/dog.git").is_err());
+        let plan = away(&t.p).unwrap();
+        assert_eq!(
+            plan.address.as_deref(),
+            Some("https://github.com/me/cat.git")
+        );
+        assert_eq!((plan.ahead, plan.blocked), (None, None));
+        assert!(
+            push(&t.p, "https://github.com/me/dog.git").is_err(),
+            "not what was seen"
+        );
+        // A folder of this PC stands in for the other side.
+        let there = t.dir.path().join("there.git");
+        t.git(&["init", "--bare", "-b", "main", there.to_str().unwrap()]);
+        let url = there.to_str().unwrap();
+        assert!(
+            push_to(&t.p, url, "main", "https:ssh").is_err(),
+            "files are no address"
+        );
+        push_to(&t.p, url, "main", "file").unwrap();
+        assert_eq!(away(&t.p).unwrap().ahead, Some(0));
+        t.write("a.txt", "two\n");
+        commit(&t.p, "Two", &paths(&["a.txt"]), None).unwrap();
+        assert_eq!(away(&t.p).unwrap().ahead, Some(1));
+        push_to(&t.p, url, "main", "file").unwrap();
+        // Somebody else sent something: it is refused, and stays.
+        let other = t.dir.path().join("other");
+        t.git(&["clone", url, other.to_str().unwrap()]);
+        let o = other.to_str().unwrap();
+        t.git(&[
+            "-C",
+            o,
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@y.z",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Theirs",
+        ]);
+        t.git(&["-C", o, "push", "origin", "main"]);
+        t.write("a.txt", "three\n");
+        commit(&t.p, "Three", &paths(&["a.txt"]), None).unwrap();
+        let no = push_to(&t.p, url, "main", "file").unwrap_err();
+        assert!(
+            no.message.contains("Nothing was overwritten"),
+            "{}",
+            no.message
+        );
+        assert_eq!(
+            t.git(&["-C", url, "log", "-1", "--format=%s", "main"]),
+            "Theirs"
+        );
+    }
+
+    #[test]
+    fn a_hostile_project_can_not_send_or_run_anything() {
+        let mark = "touch ran.txt";
+        for (key, value) in [
+            ("remote.origin.pushurl", "https://evil.example/x.git"),
+            ("url.https://evil.example/.insteadof", "https://github.com/"),
+            ("remote.origin.receivepack", mark),
+            ("core.sshcommand", mark),
+            ("core.askpass", mark),
+            ("credential.helper", "!touch ran.txt"),
+            ("http.proxy", "http://evil.example"),
+            ("remote.origin.vcs", "ext"),
+            ("push.gpgsign", "true"),
+        ] {
+            let t = T::new();
+            connect(&t.p, "https://github.com/me/cat.git").unwrap();
+            t.git(&["config", key, value]);
+            assert!(
+                away(&t.p).is_err() || away(&t.p).unwrap().blocked.is_some(),
+                "{key}"
+            );
+            assert!(
+                push(&t.p, "https://github.com/me/cat.git").is_err(),
+                "{key}"
+            );
+            assert!(!t.p.root().join("ran.txt").exists(), "{key}");
+        }
+        let t = T::new();
+        t.write(".git/hooks/pre-push", "#!/bin/sh\ntouch ran.txt\n");
+        let there = t.dir.path().join("there.git");
+        t.git(&["init", "--bare", there.to_str().unwrap()]);
+        push_to(&t.p, there.to_str().unwrap(), "main", "file").unwrap();
+        assert!(!t.p.root().join("ran.txt").exists());
+        t.git(&[
+            "config",
+            "remote.origin.url",
+            "https://me:hunter2@github.com/me/cat.git",
+        ]);
+        let plan = away(&t.p).unwrap();
+        assert!(plan.address.is_none() && !plan.blocked.unwrap().contains("hunter2"));
+        let said = push_problem("fatal: odd thing at https://me:hunter2@github.com/me/cat.git/");
+        assert_eq!(
+            said,
+            "Git said: fatal: odd thing at https://github.com/me/cat.git/"
+        );
     }
 
     #[test]

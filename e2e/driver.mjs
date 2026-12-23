@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 
 const hidden = fileURLToPath(new URL("./hidden.ps1", import.meta.url));
 
-export async function launch({ exe, work, data, port, problems = [], env = {} }) {
+export async function launch({ exe, work, data, port, problems = [], env = {}, fold = false }) {
   const started = performance.now();
   // On a computer of GitHub nobody can be disturbed, and it may have no second
   // desktop, so the app starts there as it does for everybody else.
@@ -75,6 +75,19 @@ export async function launch({ exe, work, data, port, problems = [], env = {} })
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   page.on("pageerror", (e) => problems.push(String(e)));
   await page.getByRole("button", { name: "Close window" }).waitFor({ timeout: 30_000 });
+  // Most suites look at single steps after the work is done, so they stay open.
+  const again = await page.evaluate(async (fold) => {
+    const ask = window.__TAURI_INTERNALS__.invoke;
+    const old = JSON.parse((await ask("startup")).settings ?? "{}");
+    const finished = fold ? "fold" : "open";
+    if ((old.finished ?? "fold") === finished) return false;
+    await ask("save_settings", { json: JSON.stringify({ since: 10, ...old, finished }) });
+    return true;
+  }, fold);
+  if (again) {
+    await page.reload();
+    await page.getByRole("button", { name: "Close window" }).waitFor({ timeout: 30_000 });
+  }
   return { page, browser, child, exited, ms: Math.round(performance.now() - started) };
 }
 

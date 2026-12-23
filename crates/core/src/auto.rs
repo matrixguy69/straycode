@@ -10,7 +10,10 @@
 //! elsewhere, and nothing outside this PC when that is switched off.
 
 use crate::{
-    agent::provider::{ChatRequest, Delta, Failure, Message, Provider, Reply, Stop},
+    agent::{
+        intent,
+        provider::{ChatRequest, Delta, Failure, Message, Provider, Reply, Stop},
+    },
     keys::Keys,
     ollama,
     ollama_chat::Ollama,
@@ -121,6 +124,9 @@ pub fn classify(text: &str) -> Work {
     } else if !changes && words.len() <= 4 {
         // "hi", "thanks", "are you there": no task to judge.
         work("a short message", 0)
+    } else if intent::of(&text, false) != intent::Kind::Work && (!changes || intent::is_text(&text))
+    {
+        work("something to talk about", 0)
     } else {
         work("writing code", 1)
     }
@@ -181,6 +187,8 @@ pub struct Candidate {
     pub shut: bool,
     /// How long an answer took here, in seconds.
     pub seconds: Option<f64>,
+    /// 0 to 1 of its last tasks here in which it went round in circles.
+    pub lost: f64,
     pub provider: Arc<dyn Provider>,
 }
 
@@ -205,7 +213,13 @@ impl Candidate {
             0.0
         };
         let shut = if self.shut { 1.5 } else { 0.0 };
-        wants * able + 1.5 * reliable + 0.8 * left + proven - 0.6 * slow - trouble - waits - shut
+        // Answering is not enough: it has to get somewhere, above all with hard work.
+        let lost = self.lost * (0.5 + work.weight as f64);
+        wants * able - lost + 1.5 * reliable + 0.8 * left + proven
+            - 0.6 * slow
+            - trouble
+            - waits
+            - shut
     }
 
     /// Who made it, as in "service::maker/model".
@@ -541,10 +555,19 @@ struct Past {
     hopeless: bool,
     /// No company runs it under the user's rules.
     no_route: bool,
+    lost: f64,
 }
 
 impl Store {
     fn past(&self, model: &str) -> Result<Past> {
+        // One bad task says little, so two good ones are added in thought.
+        let lost = self.db.query_row(
+            "SELECT count(CASE WHEN state = 'stuck' THEN 1 END) * 1.0 / (count(*) + 2)
+             FROM (SELECT state FROM runs WHERE model = ?1 AND state IN ('done', 'stuck')
+                   ORDER BY id DESC LIMIT 20)",
+            [model],
+            |r| r.get(0),
+        )?;
         const AGO: &str = "CAST(1000 * unixepoch('subsec') AS INTEGER) -";
         Ok(self.db.query_row(
             &format!(
@@ -566,6 +589,7 @@ impl Store {
                     seconds: r.get(3)?,
                     hopeless: r.get::<_, i64>(4)? > 0,
                     no_route: r.get::<_, i64>(5)? > 0,
+                    lost,
                 })
             },
         )?)
@@ -589,6 +613,7 @@ pub fn open(store: &Mutex<Store>, keys: &Keys, text: &str, context: u64) -> Resu
                 bad: past.bad,
                 trouble: past.trouble,
                 seconds: past.seconds,
+                lost: past.lost,
                 ..c
             });
         }
@@ -622,6 +647,7 @@ pub fn open(store: &Mutex<Store>, keys: &Keys, text: &str, context: u64) -> Resu
                 trouble: false,
                 shut: false,
                 seconds: None,
+                lost: 0.0,
                 provider: provider.clone(),
             })?;
         }
@@ -663,6 +689,7 @@ pub fn open(store: &Mutex<Store>, keys: &Keys, text: &str, context: u64) -> Resu
                 trouble: false,
                 shut: false,
                 seconds: None,
+                lost: 0.0,
                 provider: provider.clone(),
             })?;
         }
@@ -697,6 +724,7 @@ mod tests {
             ("hi", "a short message", 0),
             ("Explain every line of split.test.js", "a question", 0),
             ("Add tests for the parser", "writing tests", 1),
+            ("help me with my homework bro", "something to talk about", 0),
         ] {
             assert_eq!(classify(text), Work { label, weight }, "{text}");
         }
@@ -759,6 +787,7 @@ mod tests {
             trouble: false,
             shut: false,
             seconds: None,
+            lost: 0.0,
             provider: Arc::new(Fake(Mutex::new(failures))),
         }
     }

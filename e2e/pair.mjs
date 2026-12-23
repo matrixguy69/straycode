@@ -40,6 +40,7 @@ try {
 
   step("two tasks to look at");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   for (const name of ["Ears", "Tails"]) {
     await page.getByRole("textbox", { name: "Describe the task" }).fill(name);
     if (name === "Ears") {
@@ -90,7 +91,7 @@ try {
   await page.getByText("Ears are done.").waitFor();
   await page.keyboard.press("Control+\\");
   await right.getByRole("textbox", { name: "Describe the task" }).waitFor();
-  await right.getByRole("button", { name: "Close New task" }).click();
+  await right.getByRole("button", { name: "Close New chat" }).click();
   await right.waitFor({ state: "detached" });
 
   step("a task can be dragged from the list to either half");

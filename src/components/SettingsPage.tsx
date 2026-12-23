@@ -57,7 +57,7 @@ import {
   useModels,
 } from "../state/models";
 import { CONTEXTS, FONT_SIZES, type Settings, ZOOMS } from "../state/settings";
-import { get, set, useApp } from "../state/store";
+import { get, hasFolder, set, useApp } from "../state/store";
 import { ConnectorsPage } from "./ConnectorsPage";
 import { Licences } from "./Licences";
 import { Mark } from "./Mark";
@@ -164,6 +164,7 @@ const themes: { id: Settings["theme"]; label: string; preview: string[] }[] = [
   { id: "system", label: "Match Windows", preview: ["dark", "light"] },
   { id: "dark", label: "Dark", preview: ["dark"] },
   { id: "light", label: "Light", preview: ["light"] },
+  { id: "grey", label: "Grey", preview: ["grey"] },
   { id: "midnight", label: "Midnight", preview: ["midnight"] },
   { id: "ember", label: "Ember", preview: ["ember"] },
   { id: "forest", label: "Forest", preview: ["forest"] },
@@ -306,8 +307,9 @@ function Appearance() {
           name="scene"
           label="Living background"
           hint="Something calm that moves behind everything, quieter while you read. It rests when you use another program."
-          keywords="scene animated stars aurora rain embers fireflies wallpaper"
+          keywords="scene animated street city stars aurora rain embers fireflies wallpaper"
           options={[
+            ["street", "Street at night"],
             ["stars", "Stars"],
             ["aurora", "Aurora"],
             ["rain", "Rain"],
@@ -346,6 +348,16 @@ function Appearance() {
           options={[
             ["normal", "Normal"],
             ["wide", "Wide"],
+          ]}
+        />
+        <Select
+          name="finished"
+          label="Steps of finished work"
+          hint="One line that opens with a click, or every step."
+          keywords="fold steps worked"
+          options={[
+            ["fold", "Folded into one line"],
+            ["open", "All of them"],
           ]}
         />
         <Select
@@ -390,13 +402,13 @@ function Appearance() {
       <Group title="First screen and sidebar">
         <Toggle
           name="starters"
-          label="Ideas for a task"
+          label="Ideas"
           hint="The buttons under the message box on the first screen."
           keywords="suggestions starters home"
         />
         <Select
           name="taskRows"
-          label="Tasks in the sidebar"
+          label="Chats in the sidebar"
           keywords="compact dense list"
           options={[
             ["two", "Name, state and changes"],
@@ -959,7 +971,8 @@ const saveWishes = (instructions: string) => changeSettings({ instructions });
 
 function Agent() {
   const id = useId();
-  const project = useApp((s) => s.project);
+  // Chats without a folder have no rules, notes or commands of a project.
+  const project = useApp((s) => (hasFolder(s) ? s.project : null));
   const instructions = useApp((s) => s.settings.instructions);
   const closed = useApp((s) => s.settings.closed);
   return (
@@ -1705,7 +1718,7 @@ export function SettingsPage() {
         <div
           className={`page-in mx-auto ${!searching && current.wide ? "max-w-[860px]" : "max-w-[680px]"}`}
         >
-          <h2 className="text-xl font-semibold">
+          <h2 className="font-pixel text-3xl leading-none">
             {searching ? `Settings for "${query.trim()}"` : current.label}
           </h2>
           <p className="mt-0.5 mb-6 text-pretty text-muted">{!searching && current.about}</p>

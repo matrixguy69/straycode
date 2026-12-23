@@ -62,6 +62,10 @@ pub enum Action {
     StopPrograms {
         line: Option<String>,
     },
+    /// A page of the project, opened in a browser nobody sees.
+    Look {
+        page: String,
+    },
     /// A web page, read after the user said yes.
     Web {
         url: String,
@@ -177,6 +181,12 @@ pub fn specs() -> Vec<ToolSpec> {
             &["command"],
         ),
         spec(
+            LOOK,
+            "Open a page of this project in a browser and get its errors, buttons that do nothing and whether it fits on a phone.",
+            json!({ "path": path() }),
+            &["path"],
+        ),
+        spec(
             "read_web_page",
             "Read a web page as text, such as documentation. The user is asked every time, so only what you really need. https, or http://localhost.",
             json!({ "url": { "type": "string" } }),
@@ -211,6 +221,40 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
     ]
 }
+
+/// All a model has while it only talks: a way to the others.
+pub fn door() -> ToolSpec {
+    ToolSpec {
+        name: super::intent::DOOR.into(),
+        description: "Get the tools for the user's project folder: look at files, change them, run things. Only when the message asks to make, change, check or explain something there. Never for questions, homework, advice, texts or ideas; answer those directly.".into(),
+        parameters: json!({ "type": "object", "properties": {} }),
+    }
+}
+
+/// Everything for talking beside a project: the way to its tools, and the web.
+pub fn talk() -> Vec<ToolSpec> {
+    let web = specs().into_iter().filter(|t| t.name == "read_web_page");
+    std::iter::once(door()).chain(web).collect()
+}
+
+/// All a chat without a folder has. None of them can reach a file.
+pub fn chat() -> Vec<ToolSpec> {
+    let web = specs().into_iter().filter(|t| t.name == "read_web_page");
+    let mut all: Vec<ToolSpec> = web.collect();
+    all.push(ToolSpec {
+        name: SUGGEST.into(),
+        description: "Show the user a card to make a project folder for this. Only when they want something built or changed that needs files, such as an app, a game or a website. Say in one sentence what you will build.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": { "name": { "type": "string", "description": "Short name for the folder, such as snake-game" } },
+            "required": ["name"]
+        }),
+    });
+    all
+}
+
+pub const LOOK: &str = "look_at_page";
+pub const SUGGEST: &str = "suggest_project";
 
 /// All that is left while only a plan is wanted.
 pub const LOOKS: [&str; 7] = [
@@ -289,7 +333,7 @@ fn tidy(path: &str) -> String {
 
 /// Tools a model with little room does without: their descriptions go with
 /// every question, and there is another way to do the same.
-pub const NEEDS_ROOM: [&str; 3] = ["read_files", "edit_files", "send_helper"];
+pub const NEEDS_ROOM: [&str; 4] = ["read_files", "edit_files", "send_helper", LOOK];
 /// All that a helper has.
 pub const HELPER: [&str; 4] = ["list_files", "find_files", "search_text", "read_file"];
 pub const LITTLE_ROOM: u64 = 8_192;
@@ -431,6 +475,13 @@ pub fn parse(project: &Project, call: &ToolCall, seen: &HashMap<String, String>)
             let words = command::split(&line)?;
             Action::Start { line, words }
         }
+        LOOK => Action::Look {
+            page: {
+                let page = a.path("path")?;
+                project.resolve(&page)?;
+                page
+            },
+        },
         "check_programs" => Action::CheckPrograms,
         "stop_program" => Action::StopPrograms {
             line: a.opt("command")?.map(|l| l.trim().to_string()),
@@ -474,6 +525,7 @@ pub fn parse(project: &Project, call: &ToolCall, seen: &HashMap<String, String>)
 /// Every file an action is about.
 pub fn paths(action: &Action) -> Vec<&str> {
     match action {
+        Action::Look { page } => vec![page],
         Action::Read { path, .. } | Action::List { path } | Action::Search { path, .. } => {
             vec![path]
         }

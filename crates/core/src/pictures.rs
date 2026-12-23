@@ -74,16 +74,21 @@ pub fn save(dir: &Path, base64: &str) -> Result<String> {
     let bytes = STANDARD
         .decode(base64.trim())
         .map_err(|_| invalid("This is not a picture the app can read."))?;
+    save_bytes(dir, &bytes)
+}
+
+/// The same for a picture the app took itself.
+pub fn save_bytes(dir: &Path, bytes: &[u8]) -> Result<String> {
     if bytes.len() > MOST_BYTES {
         return Err(invalid("A picture can be at most 5 MB."));
     }
-    let (ending, _) = kind(&bytes)
+    let (ending, _) = kind(bytes)
         .ok_or_else(|| invalid("Only PNG, JPEG, GIF and WebP pictures can be added."))?;
-    let name = format!("{}.{ending}", crate::files::version_of(&bytes));
+    let name = format!("{}.{ending}", crate::files::version_of(bytes));
     std::fs::create_dir_all(dir)?;
     let path = dir.join(&name);
     if !path.exists() {
-        std::fs::write(&path, &bytes)?;
+        std::fs::write(&path, bytes)?;
     }
     Ok(name)
 }

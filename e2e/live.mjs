@@ -25,6 +25,13 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Cat</title>
 <link rel="stylesheet" href="/cat.css">
 <main><h1>Meow</h1><canvas width="240" height="160"></canvas><p id="out">waiting</p></main>
 <script type="module" src="/cat.js"></script>
+<script>
+// The window that only looks at the page has more of the app in it than the frame.
+try {
+  window.__TAURI_INTERNALS__.invoke("list_projects")
+    .then(() => { document.title = "REACHED THE APP"; }, () => { document.title = "Cat, kept out"; });
+} catch { document.title = "Cat"; }
+</script>
 <script type="module">
 const tried = {};
 const attempt = async (name, work) => {
@@ -48,6 +55,7 @@ await attempt("secret", async () => { const r = await fetch("/.env"); if (!r.ok)
 await attempt("window", () => { const w = window.open("about:blank"); if (!w) throw new Error("no"); return "open"; });
 await attempt("top", async () => { window.top.location = "/gone.html"; });
 document.querySelector("#out").textContent = JSON.stringify(tried);
+
 </script>`;
 const CSS =
   "body{margin:0;font:18px system-ui;background:#fff3e0;color:#5a3210;display:grid;place-items:center;min-height:100vh;text-align:center}h1{color:#c05a10}p{display:none}";
@@ -80,6 +88,7 @@ try {
 
   step("This PC is on the right from the start");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.getByRole("textbox", { name: "Describe the task" }).waitFor();
   assert.equal(await tab("This PC").getAttribute("aria-selected"), "true");
   await page.getByRole("region", { name: "Connectors" }).waitFor();
@@ -101,13 +110,27 @@ try {
     call("write_file", { path: "cat.css", content: CSS }),
     call("write_file", { path: "cat.js", content: CAT }),
     call("update_plan", { steps: ["Write the page", "Draw the cat"], done: 2 }),
-    say('There is your cat:\n\n```js\nconst cat = "orange"; // purr\n```'),
-    say("All of it is there."),
+    // The app opens the page and finds that it is not made for phones.
+    say("It is ready."),
+    call("edit_file", {
+      path: "index.html",
+      old_text: '<meta charset="utf-8">',
+      new_text: '<meta charset="utf-8"><meta name="viewport" content="width=device-width">',
+    }),
+    say(
+      'There is your cat:\n\n```js\nconst cat = "orange"; // purr\n```\n\nAll of it is there.\n\nNext: Give it a hat',
+    ),
+    // What it tries on the app is an error of the page, and stays one.
+    say("The error is meant to be there. All of it is there."),
   );
   await page.getByRole("textbox", { name: "Describe the task" }).fill("Draw a cat");
   await button("Send").click();
-  await page.getByText("All of it is there.").waitFor({ timeout: 30_000 });
+  await page.getByText("The error is meant to be there.").waitFor({ timeout: 30_000 });
   await view.getByRole("heading", { name: "Meow" }).waitFor();
+  const card = page.getByRole("region", { name: "What came out" });
+  await card.getByRole("heading", { name: "Cat, kept out" }).waitFor();
+  await card.getByText("Fits on a phone").waitFor();
+  await card.getByRole("button", { name: "Open the preview" }).waitFor();
   assert.equal(await tab("Preview").getAttribute("aria-selected"), "true");
   await page.waitForTimeout(700);
   await shot(page, "live-2-cat");

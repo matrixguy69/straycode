@@ -8,6 +8,7 @@ import {
   closeTab,
   deleteEntry,
   deleteTask,
+  openAnywhere,
   openFile,
   refresh,
   renameEntry,
@@ -43,7 +44,10 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   useApp.setState(useApp.getInitialState(), true);
   buffers.clear();
-  set({ boot: "ready", project: { id: 1, name: "p", path: "C:/p", workspace: null } });
+  set({
+    boot: "ready",
+    project: { id: 1, name: "p", path: "C:/p", workspace: null, chats: false },
+  });
   vi.spyOn(api, "listFolder").mockResolvedValue({ entries: [], truncated: false });
   vi.spyOn(api, "listProjects").mockResolvedValue([]);
   vi.spyOn(api, "saveWorkspace").mockResolvedValue();
@@ -240,12 +244,12 @@ test("a failed save keeps the draft", async () => {
 test("deleting a task needs a yes", async () => {
   const remove = vi.spyOn(api, "deleteTask").mockResolvedValue();
   set({ tasks: [task(5, "old")], task: 5 });
-  let deleting = deleteTask(5);
-  await answer(/Delete this task/, null);
+  let deleting = deleteTask({ id: 5 } as Task);
+  await answer(/Delete this chat/, null);
   await deleting;
   expect(remove).not.toHaveBeenCalled();
-  deleting = deleteTask(5);
-  await answer(/Delete this task/, "delete");
+  deleting = deleteTask({ id: 5 } as Task);
+  await answer(/Delete this chat/, "delete");
   await deleting;
   expect(get()).toMatchObject({ tasks: [], task: null });
 });
@@ -255,7 +259,13 @@ test("drafts survive closing and opening the project", async () => {
   changeDraft("new", { request: "half written" });
   await switchProject(async () => null);
   const json = vi.mocked(api.saveWorkspace).mock.lastCall![1];
-  await switchProject(async () => ({ id: 1, name: "p", path: "C:/p", workspace: json }));
+  await switchProject(async () => ({
+    id: 1,
+    name: "p",
+    path: "C:/p",
+    workspace: json,
+    chats: false,
+  }));
   expect(get().drafts.new?.request).toBe("half written");
 });
 
@@ -276,7 +286,13 @@ test("unsaved text comes back after a crash, but not after Don't save", async ()
   vi.spyOn(api, "stopPrograms").mockResolvedValue();
   vi.spyOn(api, "readFile").mockResolvedValue(file("theirs"));
   useApp.setState(useApp.getInitialState(), true);
-  await switchProject(async () => ({ id: 1, name: "p", path: "C:/p", workspace: crashed }));
+  await switchProject(async () => ({
+    id: 1,
+    name: "p",
+    path: "C:/p",
+    workspace: crashed,
+    chats: false,
+  }));
   expect(buffers.doc("a.txt")!.toString()).toBe("not saved");
   // The old version makes sure that saving notices the change on disk.
   expect(findTab("a.txt")).toMatchObject({ dirty: true, version: "v:one" });
@@ -285,4 +301,50 @@ test("unsaved text comes back after a crash, but not after Don't save", async ()
   await answer(/Save changes/, "discard");
   expect(await leaving).toBe(true);
   expect(JSON.parse(kept()).unsaved).toEqual({});
+});
+
+const chatPlace = { id: 9, name: "Chats", path: "", workspace: null, chats: true };
+
+test("what is written comes along to another place, its files do not", async () => {
+  vi.spyOn(api, "listTasks").mockResolvedValue([]);
+  vi.spyOn(api, "allTasks").mockResolvedValue([]);
+  vi.spyOn(api, "stopPrograms").mockResolvedValue();
+  changeDraft("new", { request: "a snake game", files: ["a.txt"] });
+  await switchProject(async () => chatPlace, { task: null, carry: true });
+  expect(get().project?.chats).toBe(true);
+  expect(get().drafts.new).toMatchObject({ request: "a snake game", files: [] });
+  // It does not wait in its old place as well.
+  const saved = vi.mocked(api.saveWorkspace).mock.calls.find((c) => c[0] === 1)?.[1] ?? "{}";
+  expect(JSON.parse(saved).drafts.new).toBeUndefined();
+  // Nobody chose a folder after all: nothing is lost.
+  await switchProject(async () => null, { carry: true });
+  expect(get().drafts.new?.request).toBe("a snake game");
+});
+
+test("work goes on while the user is somewhere else", async () => {
+  vi.spyOn(api, "listTasks").mockResolvedValue([]);
+  vi.spyOn(api, "allTasks").mockResolvedValue([]);
+  const stop = vi.spyOn(api, "stopPrograms").mockResolvedValue();
+  const history = { runs: [], steps: [], undoable: [], undone: [], live: null };
+  set({ tasks: [task(5, "at work"), task(6, "quiet")], running: [5] });
+  set({ histories: { 5: history, 6: history } });
+  await switchProject(async () => chatPlace);
+  expect(get().running).toEqual([5]);
+  expect(Object.keys(get().histories)).toEqual(["5"]);
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test("a chat clicked while its project still opens is not forgotten", async () => {
+  vi.spyOn(api, "listTasks").mockResolvedValue([task(5, "old"), task(6, "other")]);
+  vi.spyOn(api, "allTasks").mockResolvedValue([]);
+  vi.spyOn(api, "stopPrograms").mockResolvedValue();
+  const place = { id: 2, name: "q", path: "C:/q", workspace: null, chats: false };
+  const opening = switchProject(async () => {
+    await new Promise((r) => setTimeout(r, 60));
+    return place;
+  });
+  await vi.waitFor(() => expect(get().opening).toBe(true));
+  await openAnywhere(2, 6);
+  await opening;
+  expect(get()).toMatchObject({ project: { id: 2 }, task: 6 });
 });

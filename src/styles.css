@@ -1,15 +1,117 @@
 @import "tailwindcss";
 
+/* Pixel letters, only for the names of pages. SIL Open Font License, see
+   src/assets/fonts/LICENSE-jersey.txt. */
+@font-face {
+  font-family: "Jersey 10";
+  src: url("./assets/fonts/jersey-10.woff2") format("woff2");
+  font-display: block;
+}
+
 /*
  * Design tokens. 
  * Components use only these names; src/lib/tokens.test.ts enforces it.
  *
- * Everything is grey. Colour appears only where it says something: track for
- * what is going on or has the keyboard, added and removed for changed lines,
- * warn for what waits for the user, danger for what went wrong.
+ * A street at night: blue greys, and one warm light. Colour appears only where
+ * it says something: lamp for the one main button, track for what is going on
+ * or has the keyboard, added and removed for changed lines, warn for what waits
+ * for the user, danger for what went wrong.
  */
 :root,
 [data-theme="dark"] {
+  --stage: #14141c;
+  --wing: #0e0e15;
+  --raised: #262633;
+  --hover: #1c1c27;
+  --box: #1f1f2a;
+  --rule: #262632;
+  --fill: #2c2c3a;
+  --fill-hover: #383849;
+  --edge: #4e4e63;
+  --text: #efeae2;
+  --muted: #a5a2b5;
+  --switch: #2f7ae5;
+  --track: #79aef5;
+  --added: #63c176;
+  --added-tint: #63c1761f;
+  --removed: #f0817c;
+  --removed-tint: #f0817c1f;
+  --warn: #e0ab4a;
+  --danger: #f0817c;
+  --danger-fill: #f0817c;
+  --on-danger: #14141c;
+  --selection: #ffffff26;
+  --float: 0 12px 32px #00000073, 0 2px 6px #0000004d;
+  --scrim: #00000099;
+
+  --syn-keyword: #c9a9f5;
+  --syn-string: #98cfa4;
+  --syn-number: #e8bd6a;
+  --syn-comment: #8b889c;
+  --syn-function: #86c1f7;
+  --syn-type: #f2a7bb;
+  --syn-property: #d6d8da;
+  color-scheme: dark;
+
+  /* The light of a street lamp: the one main button of a page, and nothing else. */
+  --lamp: light-dark(#ffbe5c, #ffc774);
+  --on-lamp: #1d1608;
+  /* The street at night (or in the morning) above the first screen. */
+  --sky: light-dark(
+    color-mix(in oklab, var(--stage) 70%, #8fb4ea),
+    color-mix(in oklab, var(--wing) 82%, #05061c)
+  );
+  --far: light-dark(
+    color-mix(in oklab, var(--stage) 62%, #8c9cc4),
+    color-mix(in oklab, var(--stage) 90%, #3d4aa8)
+  );
+  --near: light-dark(
+    color-mix(in oklab, var(--stage) 46%, #7484ae),
+    color-mix(in oklab, var(--stage) 84%, #4a56a8)
+  );
+  --ridge: light-dark(
+    color-mix(in oklab, var(--stage) 34%, #7484ae),
+    color-mix(in oklab, var(--stage) 72%, #5a66b8)
+  );
+}
+
+[data-theme="light"] {
+  --stage: #fdfcfa;
+  --wing: #f5f3ef;
+  --raised: #ebe8e2;
+  --hover: #f0ede8;
+  --box: #ffffff;
+  --rule: #e4e0d9;
+  --fill: #e9e5de;
+  --fill-hover: #ddd8cf;
+  --edge: #b5afa4;
+  --text: #1c1a22;
+  --muted: #625e6a;
+  --switch: #2366c4;
+  --track: #2366c4;
+  --added: #1c7433;
+  --added-tint: #1c743317;
+  --removed: #b3261e;
+  --removed-tint: #b3261e14;
+  --warn: #8a5a00;
+  --danger: #b3261e;
+  --danger-fill: #b3261e;
+  --on-danger: #ffffff;
+  --selection: #1a1a1a1f;
+  --float: 0 12px 32px #0000001f, 0 2px 6px #00000014;
+  --scrim: #1a1a1a52;
+
+  --syn-keyword: #7a3fc4;
+  --syn-string: #2b7540;
+  --syn-number: #8a5a00;
+  --syn-comment: #696965;
+  --syn-function: #1765ad;
+  --syn-type: #b32c5b;
+  --syn-property: #33363a;
+  color-scheme: light;
+}
+
+[data-theme="grey"] {
   --stage: #1a1a1a;
   --wing: #141414;
   --raised: #262626;
@@ -43,42 +145,6 @@
   --syn-type: #f2a7bb;
   --syn-property: #d6d8da;
   color-scheme: dark;
-}
-
-[data-theme="light"] {
-  --stage: #ffffff;
-  --wing: #f7f7f6;
-  --raised: #efefee;
-  --hover: #f1f1f0;
-  --box: #ffffff;
-  --rule: #e3e3e1;
-  --fill: #ebebe9;
-  --fill-hover: #e0e0dd;
-  --edge: #b4b4b1;
-  --text: #1a1a1a;
-  --muted: #63635f;
-  --switch: #2366c4;
-  --track: #2366c4;
-  --added: #1c7433;
-  --added-tint: #1c743317;
-  --removed: #b3261e;
-  --removed-tint: #b3261e14;
-  --warn: #8a5a00;
-  --danger: #b3261e;
-  --danger-fill: #b3261e;
-  --on-danger: #ffffff;
-  --selection: #1a1a1a1f;
-  --float: 0 12px 32px #0000001f, 0 2px 6px #00000014;
-  --scrim: #1a1a1a52;
-
-  --syn-keyword: #7a3fc4;
-  --syn-string: #2b7540;
-  --syn-number: #8a5a00;
-  --syn-comment: #696965;
-  --syn-function: #1765ad;
-  --syn-type: #b32c5b;
-  --syn-property: #33363a;
-  color-scheme: light;
 }
 
 /* More themes. Each keeps the meaning of colour: green added, red wrong,
@@ -412,6 +478,8 @@
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-track: var(--track);
+  --color-lamp: var(--lamp);
+  --color-on-lamp: var(--on-lamp);
   --color-switch: var(--switch);
   --color-white: #ffffff;
   --color-added: var(--added);
@@ -432,6 +500,7 @@
   /* The font of Windows itself: it is drawn for this screen, so it is never harsh. */
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: var(--code-font);
+  --font-pixel: "Jersey 10", "Segoe UI Variable Display", "Segoe UI", sans-serif;
 
   --text-*: initial;
   --text-xs: 11px;
@@ -448,6 +517,11 @@
   --text-xl--line-height: 30px;
   --text-2xl: 28px;
   --text-2xl--line-height: 36px;
+  /* For pixel letters, which are small for their size. */
+  --text-3xl: 30px;
+  --text-3xl--line-height: 32px;
+  --text-4xl: 50px;
+  --text-4xl--line-height: 50px;
 
   --shadow-pill: 0 1px 3px #00000040, 0 0 0 1px var(--rule);
   --ease-glide: cubic-bezier(0.3, 0.8, 0.2, 1);

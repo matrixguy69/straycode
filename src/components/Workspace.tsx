@@ -6,6 +6,7 @@ import {
   FileDiff,
   FileText,
   FileWarning,
+  FolderTree,
   Globe,
   Laptop,
   ListTree,
@@ -29,6 +30,7 @@ import { closePanel, type Front, frontOf, openPanel } from "../state/panel";
 import { set, type Tab, useApp } from "../state/store";
 import { Background } from "./Background";
 import { EnvironmentPanel } from "./Environment";
+import { Explorer, ExplorerActions } from "./Explorer";
 import { FileIcon } from "./FileIcon";
 import { LiveMap } from "./LiveMap";
 import { LivePreview } from "./LivePreview";
@@ -210,6 +212,13 @@ function Tabs({ tabs, active, front }: { tabs: Tab[]; active: string | null; fro
       }}
     >
       <PanelTab id="info" label="This PC" icon={Laptop} keys="Mod+E" on={front === "info"} />
+      <PanelTab
+        id="files"
+        label="Files"
+        icon={FolderTree}
+        keys="Mod+Shift+E"
+        on={front === "files"}
+      />
       <PanelTab
         id="live"
         label="Preview"
@@ -433,6 +442,21 @@ function NoFile() {
   );
 }
 
+/** The folder of the project, beside the open file when there is room. */
+const Tree = ({ alone }: { alone: boolean }) => (
+  <section
+    aria-label="Project files"
+    className={`flex min-h-0 flex-col border-rule ${
+      alone ? "w-full @min-[560px]:w-60 @min-[560px]:border-r" : "w-52 border-r @max-[660px]:hidden"
+    }`}
+  >
+    <header className="flex h-9 shrink-0 items-center justify-end px-2">
+      <ExplorerActions />
+    </header>
+    <Explorer />
+  </section>
+);
+
 export function Workspace() {
   const tabs = useApp((s) => s.tabs);
   // Alone on screen it has no edge to go to.
@@ -445,8 +469,9 @@ export function Workspace() {
   const picture = tab?.status === "error" && isPicture(tab.path);
   const twoWays = tab?.status === "ready" && canPreview(tab.path);
 
+  const files = front === "files" || front === "file";
   return (
-    <section aria-label="Editor" className="flex h-full min-w-0 flex-col bg-wing">
+    <section aria-label="Editor" className="@container flex h-full min-w-0 flex-col bg-wing">
       <div className="flex shrink-0 items-center border-b border-rule">
         <Tabs tabs={tabs} active={active} front={front} />
         <AddTab />
@@ -464,42 +489,49 @@ export function Workspace() {
         </Suspense>
       )}
       {front === "background" && <Background />}
-      {front === "file" && !tab && <NoFile />}
-      {tab && !picture && (
-        <div className="flex h-8 shrink-0 items-center gap-3 pt-1 pr-2 pl-4">
-          <PathBar path={tab.path} />
-          <span className="flex-1" />
-          {twoWays && <LookSwitch path={tab.path} />}
-          {tab.status === "ready" && !tab.path.endsWith(".svg") && <Outline tab={tab} />}
-        </div>
-      )}
-      {tab && picture && <PictureFile key={tab.path} path={tab.path} />}
-      {tab && (tab.status === "loading" || tab.status === "unloaded") && (
-        <p role="status">
-          <span className="sr-only">Opening {baseName(tab.path)}…</span>
-          <span className="shuttle block" />
-        </p>
-      )}
-      {tab?.status === "error" && !picture && (
-        <Message
-          role="alert"
-          icon={<FileWarning size={22} strokeWidth={1.5} />}
-          title={`${baseName(tab.path)} can't be opened`}
-        >
-          <p className="mt-1 text-muted">{tab.error} The file was not changed.</p>
-          <div className="mt-4 flex gap-2">
-            <Button onClick={() => loadTab(tab.path)}>Try again</Button>
-            <Button kind="quiet" onClick={() => closeTab(tab.path)}>
-              Close
-            </Button>
+      {files && (
+        <div className="flex min-h-0 flex-1">
+          <Tree alone={!tab} />
+          <div className={`flex min-w-0 flex-1 flex-col ${tab ? "" : "@max-[560px]:hidden"}`}>
+            {!tab && <NoFile />}
+            {tab && !picture && (
+              <div className="flex h-8 shrink-0 items-center gap-3 pt-1 pr-2 pl-4">
+                <PathBar path={tab.path} />
+                <span className="flex-1" />
+                {twoWays && <LookSwitch path={tab.path} />}
+                {tab.status === "ready" && !tab.path.endsWith(".svg") && <Outline tab={tab} />}
+              </div>
+            )}
+            {tab && picture && <PictureFile key={tab.path} path={tab.path} />}
+            {tab && (tab.status === "loading" || tab.status === "unloaded") && (
+              <p role="status">
+                <span className="sr-only">Opening {baseName(tab.path)}…</span>
+                <span className="shuttle block" />
+              </p>
+            )}
+            {tab?.status === "error" && !picture && (
+              <Message
+                role="alert"
+                icon={<FileWarning size={22} strokeWidth={1.5} />}
+                title={`${baseName(tab.path)} can't be opened`}
+              >
+                <p className="mt-1 text-muted">{tab.error} The file was not changed.</p>
+                <div className="mt-4 flex gap-2">
+                  <Button onClick={() => loadTab(tab.path)}>Try again</Button>
+                  <Button kind="quiet" onClick={() => closeTab(tab.path)}>
+                    Close
+                  </Button>
+                </div>
+              </Message>
+            )}
+            {tab?.status === "ready" && looking && <Preview key={tab.path} tab={tab} />}
+            {tab?.status === "ready" && !looking && (
+              <Suspense fallback={<div className="flex-1" />}>
+                <EditorPane tab={tab} />
+              </Suspense>
+            )}
           </div>
-        </Message>
-      )}
-      {tab?.status === "ready" && looking && <Preview key={tab.path} tab={tab} />}
-      {tab?.status === "ready" && !looking && (
-        <Suspense fallback={<div className="flex-1" />}>
-          <EditorPane tab={tab} />
-        </Suspense>
+        </div>
       )}
     </section>
   );

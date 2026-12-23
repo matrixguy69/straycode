@@ -13,7 +13,8 @@ const exe = process.argv[2] ?? "target/release/straycode.exe";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "patchbay-measure-"));
 const data = path.join(work, "data");
 const root = path.join(data, "Sample project");
-const open = () => launch({ exe, work, data, port: 9341, env: { OLLAMA_HOST: "127.0.0.1:11504" } });
+const open = (fold = true) =>
+  launch({ exe, work, data, port: 9341, fold, env: { OLLAMA_HOST: "127.0.0.1:11504" } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const show = (name, value) => console.log(`${name.padEnd(58)} ${value}`);
 const powershell = (script) =>
@@ -175,6 +176,7 @@ try {
   let { page } = app;
   let started = Date.now();
   await page.getByRole("button", { name: /Try the sample project/ }).click();
+  await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("treeitem", { name: "big.js" }).waitFor();
   show("Open a project with 20,000 files", `${Date.now() - started} ms`);
   await sleep(3000);
@@ -275,7 +277,8 @@ try {
     server.listen(11504, "127.0.0.1", resolve);
   });
 
-  app = await open();
+  // All steps in sight, as while it works.
+  app = await open(false);
   page = app.page;
   page.setDefaultTimeout(60_000);
   await page.getByRole("button", { name: /^Sample project/ }).click();

@@ -6,11 +6,10 @@ import {
   Folder,
   FolderOpen,
   GitBranch,
-  House,
+  MessageCircle,
   Minus,
   PanelLeft,
   PanelRight,
-  Search,
   Settings,
   Square,
   X,
@@ -19,7 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 import { shortPath } from "../lib/paths";
 import { changeSettings, closeProject, openRecent, pickProject, setMode } from "../state/actions";
 import { openSide } from "../state/panel";
-import { set, useApp } from "../state/store";
+import { hasFolder, set, useApp } from "../state/store";
 import { Menu, type MenuItem } from "./Menu";
 import { IconButton, Logo } from "./ui";
 
@@ -28,7 +27,7 @@ function ProjectMenu() {
   const projects = useApp((s) => s.projects);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
-  if (!project) return <span className="px-1 font-semibold">Straycode</span>;
+  if (!project) return null;
 
   const icon = <Folder size={15} className="shrink-0 text-muted" />;
   const items: MenuItem[] = [
@@ -50,9 +49,13 @@ function ProjectMenu() {
     },
     {
       id: "home",
-      label: "Close project",
-      icon: <House size={15} className="shrink-0 text-muted" />,
-      run: closeProject,
+      label: "No folder, only chats",
+      icon: project.chats ? (
+        <Check size={15} className="shrink-0 text-text" />
+      ) : (
+        <MessageCircle size={15} className="shrink-0 text-muted" />
+      ),
+      run: () => !project.chats && closeProject(),
     },
   ];
   return (
@@ -61,14 +64,14 @@ function ProjectMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        data-tip={at ? undefined : project.path}
+        data-tip={at || project.chats ? undefined : project.path}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.left, y: box.bottom + 4 });
         }}
         className="flex h-7 max-w-60 items-center gap-1.5 rounded-md px-2 font-semibold transition-colors hover:bg-hover aria-expanded:bg-hover"
       >
-        <span className="truncate">{project.name}</span>
+        <span className="truncate">{project.chats ? "No folder" : project.name}</span>
         <ChevronDown size={14} className="shrink-0 text-muted" />
       </button>
       {at && <Menu label="Projects" {...at} width={300} items={items} close={close} />}
@@ -134,11 +137,12 @@ function PanelButton() {
 
 export function TitleBar() {
   const hasProject = useApp((s) => !!s.project);
+  const folder = useApp(hasFolder);
   const branch = useApp((s) => s.overview?.branch);
   const view = useApp((s) => s.view);
   const sidebarOpen = useApp((s) => s.settings.sidebarOpen);
   const opening = useApp((s) => s.opening);
-  const onAgent = hasProject && view === "agent";
+  const onAgent = hasProject && view !== "settings";
   return (
     <header
       data-tauri-drag-region
@@ -177,10 +181,7 @@ export function TitleBar() {
         data-tauri-drag-region
         className="flex h-full min-w-0 flex-1 items-center justify-end gap-1"
       >
-        <IconButton label="Search" keys="Mod+K" onClick={() => set({ palette: "all" })}>
-          <Search size={16} strokeWidth={1.75} />
-        </IconButton>
-        {onAgent && <PanelButton />}
+        {view === "agent" && folder && <PanelButton />}
         {!hasProject && view !== "settings" && (
           <IconButton label="Settings" keys="Mod+," onClick={() => set({ view: "settings" })}>
             <Settings size={16} strokeWidth={1.75} />

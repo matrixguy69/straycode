@@ -152,6 +152,9 @@ pub struct ToolStep {
     pub touched: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper: Option<Helper>,
+    /// What the app saw on a page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked: Option<super::looked::Looked>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +198,13 @@ pub enum Body {
         call: ToolCall,
     },
     Tool(Box<ToolStep>),
+    /// A chat without a folder needs one now: a card to make it. `call`: the
+    /// model asked for it, otherwise the app saw it by itself.
+    Offer {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<ToolCall>,
+    },
     /// The app told the model something, for example to check its work.
     /// Free Auto picked a model, at the start or because another one gave up.
     Chosen {

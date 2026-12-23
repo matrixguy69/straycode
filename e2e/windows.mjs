@@ -57,6 +57,7 @@ try {
 
   step("a task that makes a page");
   await button(/Try the sample project/, false).click();
+  await page.getByRole("heading", { name: "What should we do in Sample project?" }).waitFor();
   await page.getByRole("textbox", { name: "Describe the task" }).waitFor();
   assert.equal(await button("Open in a window of its own").count(), 0, "This PC stays here");
   await button(/^Model:/, false).click();

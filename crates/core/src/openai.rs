@@ -5,8 +5,11 @@
 //! is cleaned of it before it is shown or saved.
 
 use crate::{
-    agent::provider::{
-        bare, ChatRequest, Delta, Failure, Message, Provider, Reply, Role, Stop, ToolCall,
+    agent::{
+        mend,
+        provider::{
+            bare, ChatRequest, Delta, Failure, Message, Provider, Reply, Role, Stop, ToolCall,
+        },
     },
     keys::Secret,
     ollama_chat::{error_text, timed_out},
@@ -426,8 +429,8 @@ impl Answer {
         for piece in self.pieces {
             let args = match piece.args.trim() {
                 "" => json!({}),
-                text => serde_json::from_str(text)
-                    .map_err(|_| Failure::BadAnswer("broken tool arguments".into()))?,
+                text => mend::json(text)
+                    .ok_or_else(|| Failure::BadAnswer("broken tool arguments".into()))?,
             };
             self.reply.calls.push(ToolCall {
                 name: piece.name,

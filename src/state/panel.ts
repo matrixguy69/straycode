@@ -1,8 +1,8 @@
 import { changeSettings, NARROW } from "./actions";
-import { get, set, useApp } from "./store";
+import { get, hasFolder, set, useApp } from "./store";
 
 /** What the side panel can show besides files. */
-export type Panel = "live" | "info" | "changes" | "map" | "terminal" | "background";
+export type Panel = "live" | "info" | "files" | "changes" | "map" | "terminal" | "background";
 export type Front = Panel | "file";
 
 /** What is really in front: a tab that is gone gives way to the next one. */
@@ -30,7 +30,7 @@ export function frontOf(s: {
 /** Opens a tab in the side panel, and the panel with it if it was closed. */
 export function openPanel(front: Panel, task: number | null = get().task) {
   const { mode } = get().settings;
-  if (front === "changes" && task === null) return;
+  if ((front === "changes" && task === null) || !hasFolder(get())) return;
   set({
     view: "agent",
     front,
@@ -90,7 +90,7 @@ export function togglePanel(front: Panel) {
   if (!shown) openPanel(front);
   // Closing the terminal would end what runs in it, so the shortcut only puts it away.
   // This PC is always there, so its shortcut puts the panel away as well.
-  else if (front === "terminal" || front === "info") {
+  else if (front === "terminal" || front === "info" || front === "files") {
     set({ lent: false });
     changeSettings({ mode: "task" });
   } else closePanel(front);

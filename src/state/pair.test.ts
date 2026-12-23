@@ -8,7 +8,7 @@ const task = (id: number) => ({ id, title: "", request: `t${id}`, state: null })
 beforeEach(() => {
   useApp.setState(useApp.getInitialState(), true);
   set({
-    project: { id: 1, name: "p", path: "C:/p", workspace: null },
+    project: { id: 1, name: "p", path: "C:/p", workspace: null, chats: false },
     tasks: [task(1), task(2), task(3)],
     task: 1,
   });
@@ -46,7 +46,11 @@ test("closing one, deleting one and another project end it", () => {
   set((s) => ({ tasks: s.tasks.filter((t) => t.id !== 1) }));
   expect(get()).toMatchObject({ pair: null, task: 2 });
   openBeside(3);
-  set({ project: { id: 2, name: "q", path: "C:/q", workspace: null }, tasks: [task(3)], task: 3 });
+  set({
+    project: { id: 2, name: "q", path: "C:/q", workspace: null, chats: false },
+    tasks: [task(3)],
+    task: 3,
+  });
   expect(get().pair).toBeNull();
 });
 

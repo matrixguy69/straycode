@@ -20,6 +20,7 @@ import {
   changeDraft,
   changeSettings,
   focusComposer,
+  loadEverywhere,
   loadToday,
   newTask,
   notify,
@@ -64,7 +65,8 @@ const notRunning = (task: number) => set((s) => ({ running: s.running.filter((t)
 
 export async function loadHistory(task: number) {
   const project = get().project;
-  if (!project) return;
+  // One of another project is loaded when the user goes there.
+  if (!project || !get().tasks.some((t) => t.id === task)) return;
   try {
     const loaded = await api.taskHistory(project.id, task);
     if (get().project?.id !== project.id) return;
@@ -157,6 +159,9 @@ export function onAgentEvent(event: AgentEvent) {
     }));
     set((s) => ({
       tasks: s.tasks.map((t) => (t.id === task ? { ...t, state: run.state } : t)),
+      everywhere: s.everywhere.map((e) =>
+        e.task.id === task ? { ...e, task: { ...e.task, state: run.state } } : e,
+      ),
     }));
   }
 }
@@ -187,6 +192,8 @@ export function listenToAgent() {
       if (problem) notify(problem, "error");
       void loadHistory(task);
       void reloadTasks();
+      // Once at the end is enough: what it does meanwhile comes by event.
+      void loadEverywhere();
       filesChanged();
       void loadToday();
     }),
@@ -435,7 +442,7 @@ export async function makeRoom(task: number) {
 
 export async function loadPrograms() {
   const project = get().project;
-  if (!project) return;
+  if (!project || project.chats) return;
   const programs = await api.programs(project.id).catch(() => null);
   if (programs && get().project?.id === project.id) set({ programs });
 }
@@ -494,6 +501,20 @@ export async function undoTask(task: number, path?: string) {
   if (!project) return;
   try {
     tellMoved(await api.undoTask(project.id, task, path ?? null), "Undid the changes");
+  } catch (e) {
+    notify(toAppError(e).message, "error");
+  }
+  await Promise.all([loadHistory(task), reloadTasks(), refresh()]);
+}
+
+/** The project as it was after one of the runs; 0 is before the first. */
+export async function goToVersion(task: number, run: number) {
+  const project = get().project;
+  if (!project) return;
+  try {
+    // The preview shows it, so only what stayed as it was needs a word.
+    const { skipped } = await api.goToVersion(project.id, task, run);
+    tellMoved({ files: [], skipped }, "");
   } catch (e) {
     notify(toAppError(e).message, "error");
   }
