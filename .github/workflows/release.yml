@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds the installer and prepares a DRAFT release.
+# A person checks and publishes it. The installer is NOT signed yet, and the
+# release notes say so.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: rustup toolchain install
+      - run: npm ci
+      - name: Check that the tag matches every version number
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/version.mjs check $env:TAG
+      # No build cache here: a release should not depend on earlier runs.
+      # Public values. Without them the app offers no updates at all.
+      - run: npm run tauri build -- --ci
+        env:
+          STRAYCODE_UPDATES_URL: ${{ vars.STRAYCODE_UPDATES_URL }}
+          STRAYCODE_UPDATES_KEY: ${{ vars.STRAYCODE_UPDATES_KEY }}
+      - run: cargo test --locked --workspace
+      - run: npm test
+      - run: npm run test:e2e
+      - name: Collect the installer and its checksum
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          # Always the same name, so the link on the website stays right.
+          Copy-Item target/release/bundle/nsis/*-setup.exe out/Straycode-setup.exe
+          Get-ChildItem out/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File out/SHA256SUMS.txt -Encoding ascii
+          node scripts/version.mjs notes | Out-File out/NOTES.md -Encoding utf8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  # Only this job may write to the repository, and it runs no project code.
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh run download ${{ github.run_id }} --name release --dir out
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --notes-file out/NOTES.md out/*.exe out/SHA256SUMS.txt

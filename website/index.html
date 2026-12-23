@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Straycode, the free coding agent with a street cat</title>
+<meta name="description" content="Say what to build. Straycode writes the code in your project and shows you the result, with free models. Open source, for Windows.">
+<meta name="theme-color" content="#0b0c18">
+<meta property="og:title" content="Straycode, the free coding agent with a street cat">
+<meta property="og:description" content="Say what to build. It writes the code and shows you the result, with free models.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://matrixguy69.github.io/straycode/art/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="art/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div id="night" aria-hidden="true"></div>
+<button id="cat" type="button" aria-label="Pet the cat"><canvas width="20" height="18"></canvas></button>
+<div id="roof" aria-hidden="true"></div>
+
+<nav aria-label="Main"><a class="home" href="#top">straycode</a><span id="clock" aria-hidden="true">8:00 pm</span><a class="far" href="#house">Features</a><a class="far" href="#free">Free models</a><a class="far" href="#prices">Prices</a><a href="https://github.com/matrixguy69/straycode">GitHub</a><a class="get" href="https://github.com/matrixguy69/straycode/releases/latest/download/Straycode-setup.exe">Download</a></nav>
+
+<main id="top">
+  <header class="dusk">
+    <svg id="word" viewBox="0 0 51 9" shape-rendering="crispEdges" role="img" aria-label="Straycode"><path transform="translate(0 -10)" d="M1 12h4v1h-4zM0 13h1v1h-1zM1 14h3v1h-3zM4 15h1v1h-1zM0 16h4v1h-4zM7 10h1v1h-1zM7 11h1v1h-1zM6 12h4v1h-4zM7 13h1v1h-1zM7 14h1v1h-1zM7 15h1v1h-1zM8 16h2v1h-2zM11 12h1v1h-1zM13 12h2v1h-2zM11 13h2v1h-2zM11 14h1v1h-1zM11 15h1v1h-1zM11 16h1v1h-1zM17 12h3v1h-3zM20 13h1v1h-1zM17 14h4v1h-4zM16 15h1v1h-1zM20 15h1v1h-1zM17 16h4v1h-4zM22 12h1v1h-1zM26 12h1v1h-1zM22 13h1v1h-1zM26 13h1v1h-1zM22 14h1v1h-1zM26 14h1v1h-1zM22 15h1v1h-1zM26 15h1v1h-1zM23 16h4v1h-4zM26 17h1v1h-1zM23 18h3v1h-3zM29 12h4v1h-4zM28 13h1v1h-1zM28 14h1v1h-1zM28 15h1v1h-1zM29 16h4v1h-4zM35 12h3v1h-3zM34 13h1v1h-1zM38 13h1v1h-1zM34 14h1v1h-1zM38 14h1v1h-1zM34 15h1v1h-1zM38 15h1v1h-1zM35 16h3v1h-3zM44 10h1v1h-1zM44 11h1v1h-1zM41 12h4v1h-4zM40 13h1v1h-1zM44 13h1v1h-1zM40 14h1v1h-1zM44 14h1v1h-1zM40 15h1v1h-1zM44 15h1v1h-1zM41 16h4v1h-4zM47 12h3v1h-3zM46 13h1v1h-1zM50 13h1v1h-1zM46 14h5v1h-5zM46 15h1v1h-1zM47 16h4v1h-4z"/></svg>
+    <div class="wrap">
+      <h1>Say it. Watch it get built.</h1>
+      <p class="lead">The free coding agent with a street cat. It writes the code in your project and shows you the result, with free models.</p>
+      <div class="go"><a class="button" href="https://github.com/matrixguy69/straycode/releases/latest/download/Straycode-setup.exe">Download for Windows</a><a class="button quiet" href="https://github.com/matrixguy69/straycode">See the code</a></div>
+      <p class="fine">Windows 11. An early version, not signed yet, so Windows will warn you.</p>
+    </div>
+    <div class="wrap show" id="demo">
+      <div class="app" role="group" aria-label="A replay of Straycode building something">
+        <div class="bar">Sample project <span id="state">Ready</span></div>
+        <div class="list"><p>Your tasks</p><div id="tasks"></div></div>
+        <div class="talk">
+          <div class="log" id="log" aria-live="off"></div>
+          <div class="ask"><p>What should it build?</p><div class="chips" id="chips"></div></div>
+        </div>
+        <div class="see"><p>Preview</p><iframe id="result" title="What was built" sandbox="allow-scripts"></iframe></div>
+      </div>
+      <p class="truth">A replay in your browser, and what it builds really runs: play the game, draw something. In the app a real model writes the code, and free ones vary.</p>
+    </div>
+  </header>
+
+  <section id="lever">
+    <div class="gap" aria-hidden="true"></div>
+    <div class="wrap">
+      <h2>You decide how far it goes</h2>
+      <p class="under">Pull the lever, also while it works. Whatever it changes in your files, one click undoes the whole run.</p>
+      <div class="machine">
+        <div class="cabinet">
+          <canvas id="handle" width="44" height="84" aria-hidden="true"></canvas>
+          <fieldset><legend>How far it goes</legend><label><input type="radio" name="stop" value="0"><span>Plan first</span></label><label><input type="radio" name="stop" value="1"><span>Ask before edits</span></label><label><input type="radio" name="stop" value="2" checked><span>Edit automatically</span></label><label><input type="radio" name="stop" value="3"><span>Auto</span></label></fieldset>
+        </div>
+        <div class="printer">
+          <div class="slot" aria-hidden="true"></div>
+          <div class="out"><div id="receipt" aria-live="polite">
+            <p class="shop">straycode</p>
+            <p class="set"><span>Lever at</span><b id="setting"></b></p>
+            <ul id="fate"></ul>
+            <p id="why"></p>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="house">
+    <div class="gap" aria-hidden="true"></div>
+    <div class="wrap">
+      <h2>Meanwhile, behind the windows</h2>
+      <div class="house">
+      <article><div class="pane"><canvas width="72" height="48" data-scene="undo" aria-hidden="true"></canvas></div><div class="plaque"><h3>Knocked it over? Undo.</h3><p>Take a run back, whole or in parts, and put it back again. Without Git, too.</p></div></article>
+      <article><div class="pane"><canvas width="72" height="48" data-scene="three" aria-hidden="true"></canvas></div><div class="plaque"><h3>Three tasks at once</h3><p>Two chats side by side. A second task in the same project gets its own copy, and you decide what comes in.</p></div></article>
+      <article><div class="pane"><canvas width="72" height="48" data-scene="check" aria-hidden="true"></canvas></div><div class="plaque"><h3>Not done until it passes</h3><p>Give it one command, such as your tests. If it fails, the agent goes back to work, up to three times.</p></div></article>
+      <article><div class="pane"><canvas width="72" height="48" data-scene="scout" aria-hidden="true"></canvas></div><div class="plaque"><h3>It sends out scouts</h3><p>Helper cats search big projects or check the work with fresh eyes. They can look, never touch.</p></div></article>
+      <article><div class="pane"><canvas width="72" height="48" data-scene="plug" aria-hidden="true"></canvas></div><div class="plaque"><h3>Plugged into your tools</h3><p>70 connectors: GitHub, Notion, Supabase, Figma and more. 30 of them need nothing installed.</p></div></article>
+      <article><div class="pane"><canvas width="72" height="48" data-scene="home" aria-hidden="true"></canvas></div><div class="plaque"><h3>Or it stays home</h3><p>With a model on your own PC through Ollama, it needs no account and no internet.</p></div></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="free">
+    <div class="gap" aria-hidden="true"></div>
+    <div class="wrap">
+      <h2>Where the brain comes from</h2>
+      <p class="under">Straycode has no server of its own, so the model lives somewhere else. Pick a door. You can use all three.</p>
+    </div>
+    <div class="street">
+      <article><div class="front"><canvas width="100" height="72" data-scene="own" aria-hidden="true"></canvas></div><div class="paper"><h3>Your own PC</h3><p>Who sees your code?</p><p class="big">Nobody else</p><p>The model runs at home with Ollama. How good it is depends on your PC.</p><p class="need"><b>You need</b> Ollama, and enough memory for the model</p></div></article>
+      <article><div class="front"><canvas width="100" height="72" data-scene="kitchen" aria-hidden="true"></canvas></div><div class="paper"><h3>The free kitchen</h3><p>Who sees your code?</p><p class="big">The model makers</p><p>Free models at Kilo, without an account. The companies behind them may learn from your text, so keep private work out.</p><p class="need"><b>You need</b> To be 18 or older. No account, no key</p></div></article>
+      <article><div class="front"><canvas width="100" height="72" data-scene="hotel" aria-hidden="true"></canvas></div><div class="paper"><h3>A room with a key</h3><p>Who sees your code?</p><p class="big">That service</p><p>Your account at one of about sixty services, under its own terms. Some have free models with limits.</p><p class="need"><b>You need</b> An account there, and its key</p></div></article>
+    </div>
+    <p class="wrap after">A free model is too busy to answer? Free Auto lets another free one go on in the same chat. It never switches to a paid one.</p>
+  </section>
+
+  <section id="prices">
+    <div class="gap" aria-hidden="true"></div>
+    <div class="wrap">
+      <h2>What it costs</h2>
+      <div class="menu paper">
+        <dl>
+          <div><dt>Straycode</dt><dd class="price">$0</dd><dd>The whole app. Nothing is locked, there is no trial and no paid plan.</dd></div>
+          <div><dt>Models on your PC</dt><dd class="price">$0</dd><dd>As much as your PC can do.</dd></div>
+          <div><dt>Free models online</dt><dd class="price">$0</dd><dd>With limits, which the services set and change.</dd></div>
+          <div><dt>Paid models online</dt><dd class="price own">Their price</dd><dd>For stronger models. You pay the service directly for what you use. We add nothing and get nothing.</dd></div>
+        </dl>
+        <div class="small">
+          <h3>Before you use a paid model</h3>
+          <ul>
+            <li>They are off until you switch them on, for each service by itself.</li>
+            <li>The model list shows the price, where the service tells it.</li>
+            <li>Agents read a lot, so costs add up. Set a spending limit at the service first.</li>
+            <li>A chat subscription such as ChatGPT Plus is something else. It does not pay for models here.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="honest">
+    <div class="gap" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="poster paper">
+        <canvas id="warning" width="20" height="14" aria-hidden="true"></canvas>
+        <div>
+          <h2>Beware of the cat</h2>
+          <ul>
+            <li><b>It is early.</b> Keep a backup of projects that matter.</li>
+            <li><b>Free models make more mistakes</b> than the best paid ones. Read what they did.</li>
+            <li><b>A command you allow can do what you can do.</b> Protected commands, in the settings, stop it from changing anything outside your project.</li>
+            <li><b>Windows will warn about the installer,</b> because it is not signed yet. The checksum is on the release page.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="dawn">
+    <h2>Good morning. It’s built.</h2>
+    <p>Open source, under the MIT licence. No usage data is sent.</p>
+    <div class="go"><a class="button" href="https://github.com/matrixguy69/straycode/releases/latest/download/Straycode-setup.exe">Take it in</a><a class="button quiet" href="https://github.com/matrixguy69/straycode">Star it on GitHub</a></div>
+  </section>
+</main>
+<footer>The cat is our own drawing. This page sets no cookies. Names of services belong to their owners; none of them made or checked this app.</footer>
+<script type="module" src="site.js"></script>
+</body>
+</html>
