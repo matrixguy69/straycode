@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 # Pictures travel to models as base64 text.
-base64 = "0.22"
+base64 = "0.23"
 dunce = "1"
 ignore = "0.4"
 minisign-verify = "0.3.2"
