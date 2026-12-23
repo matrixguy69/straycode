@@ -139,9 +139,9 @@ try {
     call("update_plan", { steps: ["Draw the board", "Move the snake"], done: 2 }),
     say("Your snake is ready.\n\nNext: Add a score\nNext: Add sound"),
   );
-  await card.getByRole("button", { name: "Make snake-game" }).click();
+  await card.getByRole("button", { name: "Make Snake game" }).click();
   await page.getByText("Your snake is ready.").waitFor({ timeout: 30_000 });
-  assert.ok(fs.existsSync(path.join(made, "snake-game", "index.html")));
+  assert.ok(fs.existsSync(path.join(made, "Snake game", "index.html")));
   await list.getByRole("region", { name: "Projects" }).getByText("make a snake game").waitFor();
   assert.equal(await page.getByText("Next: Add a score").count(), 0, "ideas are no text");
 
@@ -179,7 +179,7 @@ try {
   await button("Remove what was pointed at").click();
   await chips.waitFor({ state: "detached" });
   fs.writeFileSync(
-    path.join(made, "snake-game", "index.html"),
+    path.join(made, "Snake game", "index.html"),
     FORGER.replace(/<script>[\s\S]*<\/script>/, ""),
   );
   await button("Load again").click();
@@ -227,13 +227,13 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("[aria-label^='Go to version: make a snake'][aria-current]"),
   );
-  assert.ok(!fs.existsSync(path.join(made, "snake-game", "style.css")));
+  assert.ok(!fs.existsSync(path.join(made, "Snake game", "style.css")));
   await shot(page, "fresh-6-versions");
   await versions.getByRole("button", { name: "Go to version: make it dark" }).click();
   await page.waitForFunction(() =>
     document.querySelector("[aria-label^='Go to version: make it dark'][aria-current]"),
   );
-  assert.ok(fs.existsSync(path.join(made, "snake-game", "style.css")));
+  assert.ok(fs.existsSync(path.join(made, "Snake game", "style.css")));
 
   step("work goes on while the user talks somewhere else, and says when it needs them");
   let letGo = () => {};
@@ -257,7 +257,7 @@ try {
   await page.getByText("Node is there.").waitFor({ timeout: 20_000 });
 
   step("the way online: an address without a key, and nothing leaves without a click");
-  const project = path.join(made, "snake-game");
+  const project = path.join(made, "Snake game");
   await page.keyboard.press("Control+Shift+G");
   const commit = page.getByRole("dialog", { name: "Commit changes" });
   await commit.getByRole("button", { name: "Start tracking with Git" }).click();
@@ -299,6 +299,10 @@ try {
   step("every starter runs at once, and the app finds nothing wrong with it");
   for (const [title, folder] of [
     ["Snake", "snake"],
+    ["Rooftop cat", "rooftop-cat"],
+    ["Night drive", "night-drive"],
+    ["Taco shop", "taco-shop"],
+    ["Flag quiz", "flag-quiz"],
     ["Pet cat", "pet-cat"],
     ["School quiz", "school-quiz"],
     ["About me", "about-me"],
@@ -313,7 +317,7 @@ try {
       .getByRole("button", { name: new RegExp(`^${title}`) })
       .click();
     await page.getByRole("heading", { name: "Play it. Then change it." }).waitFor();
-    await view.locator("h1").first().waitFor();
+    await view.locator("canvas, h1").first().waitFor();
     assert.ok(fs.existsSync(path.join(made, folder, "README.md")));
     if (title === "Pet cat") await shot(page, "fresh-11-starter");
     model.script.push(call("look_at_page", { path: "index.html" }), say(`${title} was looked at.`));

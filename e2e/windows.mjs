@@ -14,9 +14,9 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "patchbay-windows-"));
 const problems = [];
 const step = (name) => console.log(`- ${name}`);
 const shot = (page, name) => picture(page, shots, name);
-const model = scripted(11513);
+const model = scripted(11515);
 await model.on().catch(() => {
-  console.error("Port 11513 is in use. Close what uses it first: this test needs the port.");
+  console.error("Port 11515 is in use. Close what uses it first: this test needs the port.");
   process.exit(2);
 });
 const data = path.join(work, "data");
@@ -26,7 +26,7 @@ const app = await launch({
   data,
   port: 9411,
   problems,
-  env: { GIT_CONFIG_GLOBAL: "NUL", OLLAMA_HOST: "127.0.0.1:11513" },
+  env: { GIT_CONFIG_GLOBAL: "NUL", OLLAMA_HOST: "127.0.0.1:11515" },
 });
 const { page } = app;
 let failed = true;

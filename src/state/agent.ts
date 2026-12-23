@@ -14,13 +14,18 @@ import {
 import { current } from "../lib/conversation";
 import { ownWindow } from "../lib/ownWindow";
 import { baseName } from "../lib/paths";
+import { pointText } from "../lib/point";
+import { easyModel } from "../lib/thinking";
 import { short } from "../lib/time";
 import {
   ask,
   changeDraft,
   changeSettings,
+  checkOllama,
+  dropDraft,
   focusComposer,
   loadEverywhere,
+  loadServices,
   loadToday,
   newTask,
   notify,
@@ -28,13 +33,15 @@ import {
   openTask,
   pickModel,
   refresh,
+  saveDraft,
   saveTab,
   taskName,
+  updateTask,
 } from "./actions";
-import { AUTO, autoPlaces } from "./models";
+import { AUTO, answeredBy, autoPlaces, findModel, leavesPc, placeOf } from "./models";
 import { showResult } from "./panel";
 import { agentOptions, parseSettings } from "./settings";
-import { type Draft, get, MOST_RUNS, set } from "./store";
+import { type Draft, emptyDraft, get, MOST_RUNS, set } from "./store";
 
 const empty: TaskHistory = { runs: [], steps: [], undoable: [], undone: [], live: null };
 
@@ -180,7 +187,7 @@ export function listenToAgent() {
       notRunning(task);
       const h = get().histories[task];
       const last = h?.runs.at(-1);
-      if (task === get().task && last?.state === "done") {
+      if (task === get().task && (last?.state === "done" || last?.state === "stuck")) {
         const mine = h?.steps.filter((s) => s.run === last.id) ?? [];
         showResult(
           mine.flatMap(({ body: b }) =>
@@ -237,15 +244,26 @@ const insisted = new Set<string>();
 
 /** The model could freeze this PC. True when the user found a way to go on. */
 async function tightMemory(task: number, why: string): Promise<boolean> {
-  const { services, tasks } = get();
+  const { services, tasks, settings } = get();
   const model = tasks.find((t) => t.id === task)?.model;
   if (!model) return false;
   const away = autoPlaces({ ollama: null, services }).length > 0;
+  const { coder } = settings;
   const answer = await ask({
-    title: "This model may not fit into memory",
-    body: why,
+    title: coder ? "This model may not fit into memory" : "This PC is short of memory",
+    body: coder
+      ? why
+      : "Thinking on this PC needs more memory than is free right now. Starting anyway could freeze the PC. Closing other programs helps.",
     actions: [
-      ...(away ? [{ id: "auto", label: "Use Free Auto", kind: "primary" as const }] : []),
+      ...(away
+        ? [
+            {
+              id: "auto",
+              label: coder ? "Use Free Auto" : "Think online instead",
+              kind: "primary" as const,
+            },
+          ]
+        : []),
       { id: "anyway", label: "Start anyway" },
     ],
   });
@@ -255,6 +273,166 @@ async function tightMemory(task: number, why: string): Promise<boolean> {
   }
   if (answer?.action === "anyway") insisted.add(model);
   return answer?.action === "anyway";
+}
+
+// ---------- Without "I can code": nobody chooses what the cat thinks with ----------
+
+/** What waits until there is something to think with. */
+let wish: (() => Promise<unknown>) | null = null;
+/** The user wants to try a service again that said its free amount is used up. */
+let insisting = false;
+
+/** Asks for a way to think. What was wished for stays where it is. */
+function askWayIn(then: () => Promise<unknown>) {
+  wish = then;
+  set({ wayIn: true });
+}
+
+/** What the cat would think with now, or null. */
+export function thinksWith() {
+  const { ollama, services, today, settings } = get();
+  return easyModel({ ollama, services }, insisting ? [] : today, settings);
+}
+
+/** Right after the start it is not known yet what there is. */
+async function lookAround() {
+  if (!get().services) await loadServices();
+  if (!get().ollama) await checkOllama(true);
+  for (let i = 0; i < 40 && !get().ollama; i++) await new Promise((r) => setTimeout(r, 50));
+}
+
+/** Tasks that stayed on this PC and may go online now: the user said so. */
+const mayLeave = new Set<number>();
+
+/**
+ * Asks before words that stayed on this PC go online. What counts is where the
+ * task really was, not what it is set to: "auto" was on this PC as long as there
+ * was nothing else. Returns the model to go on with, or null for no.
+ */
+async function askToLeave(id: number, next: string): Promise<string | null> {
+  const { services, settings } = get();
+  const task = get().tasks.find((t) => t.id === id);
+  if (!leavesPc(next, services) || mayLeave.has(id)) return next;
+  let local: string | undefined;
+  if (task?.state) {
+    if (!get().histories[id]?.runs.length) await loadHistory(id);
+    const used = answeredBy(get().histories[id]);
+    if (used.some((m) => leavesPc(m, services))) return next;
+    const { ollama } = get();
+    local = used.findLast((m) => findModel({ ollama, services }, m)?.usable);
+  } else {
+    // A new one: only when the user chose a model on this PC for everything.
+    const wish = settings.defaultModel;
+    if (settings.coder || !wish || leavesPc(wish, services)) return next;
+  }
+  const place = placeOf(next, services);
+  const answer = await ask({
+    title: `Go on with ${place}?`,
+    body: task?.state
+      ? `So far everything here stayed on this PC. If you go on, what you wrote, what the cat answered and what you made here go to ${place}.`
+      : `You chose to stay on this PC, and what you chose is not there right now. If you go on, what you write goes to ${place}.`,
+    actions: [
+      { id: "send", label: "Go on online", kind: "primary" },
+      ...(local ? [{ id: "stay", label: "Stay on this PC" }] : []),
+    ],
+  });
+  if (!answer) return null;
+  if (answer.action === "stay" && local) return local;
+  mayLeave.add(id);
+  return next;
+}
+
+/** Gives a task something to think with. "none": there is nothing. "no": the user does not want it. */
+async function letThink(id: number): Promise<"yes" | "no" | "none"> {
+  await lookAround();
+  const { ollama, services, today, tasks } = get();
+  const task = tasks.find((t) => t.id === id);
+  const now = task?.model ?? null;
+  const day = insisting ? [] : today;
+  // One that still works is never exchanged behind the user's back.
+  const works =
+    now && easyModel({ ollama, services }, day, { defaultModel: now, model: null }) === now;
+  const next = works ? now : thinksWith();
+  if (!next) return "none";
+  // One that was picked by name was asked about then.
+  if (next === now && now !== AUTO) return "yes";
+  const model = await askToLeave(id, next);
+  if (!model) return "no";
+  if (model !== now) await updateTask(id, { model });
+  return "yes";
+}
+/** Sends what waited, once. `again`: also where the free amount was used up a moment ago. */
+export async function sendWish(again = false) {
+  const { task, view, wayIn } = get();
+  if (!wayIn) return;
+  // Opened by a screen without anything of its own: what is in the box there.
+  const then =
+    wish ?? (view === "agent" ? () => sendDraft(task === null ? "new" : `reply-${task}`) : null);
+  wish = null;
+  set({ wayIn: false });
+  insisting = again;
+  try {
+    await then?.();
+  } finally {
+    insisting = false;
+  }
+}
+
+/** Not now. The text stays in its box. */
+export function leaveWish() {
+  wish = null;
+  set({ wayIn: false });
+}
+
+/** Sends what is written in a box: something new, or the next message of a task. */
+export async function sendDraft(key: string): Promise<boolean> {
+  const draft = get().drafts[key] ?? emptyDraft;
+  const pictures = draft.pictures ?? [];
+  const points = draft.points ?? [];
+  const text = draft.request.trim();
+  if (!text) return false;
+  const whole = [text, ...points.map(pointText)].join(points.length ? "\n\n" : "");
+  const { coder } = get().settings;
+  if (key === "new") {
+    if (!coder) {
+      // Before anything is saved, so that it is still in the box afterwards.
+      await lookAround();
+      if (!thinksWith()) {
+        askWayIn(() => sendDraft(key));
+        return false;
+      }
+      if (get().running.length >= MOST_RUNS) return tooMany();
+    }
+    if (points.length) changeDraft(key, { request: whole, points: [] });
+    const id = await saveDraft(key);
+    return id !== undefined && startRun(id, null, undefined, pictures);
+  }
+  const task = Number(key.replace("reply-", ""));
+  const active = isActive(get().histories[task]?.runs.at(-1));
+  if (active && pictures.length) {
+    notify(
+      coder
+        ? "Pictures can be sent once the agent has stopped working. They stay in the box."
+        : "Pictures can be sent once the cat is done. They stay in the box.",
+      "info",
+    );
+    return false;
+  }
+  const ok = active
+    ? await sayToRun(task, whole)
+    : await startRun(task, whole, undefined, pictures);
+  if (ok) dropDraft(key);
+  return ok;
+}
+
+function tooMany() {
+  notify(
+    get().settings.coder
+      ? `${MOST_RUNS} tasks are running already. Wait until one is done, or stop one.`
+      : `The cat is busy with ${MOST_RUNS} things already. Wait until one is done, or stop one.`,
+    "error",
+  );
+  return false;
 }
 
 /** Starts the agent, or lets it go on. Returns false when it did not start. */
@@ -273,15 +451,32 @@ export async function startRun(
   const { project, settings, running } = get();
   if (!project) return false;
   if (running.includes(task)) return false;
-  if (running.length >= MOST_RUNS) {
-    notify(`${MOST_RUNS} tasks are running already. Wait until one is done, or stop one.`, "error");
-    return false;
+  if (running.length >= MOST_RUNS) return tooMany();
+  if (!settings.coder) {
+    const can = await letThink(task);
+    if (can === "none") {
+      const inBox = message !== null && !!get().drafts[`reply-${task}`]?.request.trim();
+      askWayIn(() =>
+        inBox ? sendDraft(`reply-${task}`) : startRun(task, message, mode, pictures, rewind),
+      );
+    }
+    if (can !== "yes" || get().project?.id !== project.id) return false;
+  } else if (get().tasks.find((t) => t.id === task)?.model === AUTO) {
+    const model = await askToLeave(task, AUTO);
+    if (!model || get().project?.id !== project.id) return false;
+    if (model !== AUTO) await updateTask(task, { model });
   }
   if (!(await settleEditor())) return false;
   nowRunning(task);
   try {
     const model = get().tasks.find((t) => t.id === task)?.model;
-    const options = { ...agentOptions(settings), any_memory: !!model && insisted.has(model) };
+    const options = {
+      ...agentOptions(settings),
+      // Changes are made without a question, and commands always ask: what was
+      // chosen for people who code waits until "I can code" is on again.
+      ...(settings.coder ? {} : { mode: "edits" as const }),
+      any_memory: !!model && insisted.has(model),
+    };
     const run = await api.runTask(project.id, task, options, message, pictures, rewind);
     onAgentEvent({ task, type: "run", run });
     // With others at work it may have been given a copy of the project.
@@ -375,12 +570,15 @@ export async function sayToRun(task: number, text: string) {
   return true;
 }
 
-export async function copyText(text: string, what = "Copied") {
+/** Says so in a notice, unless the button itself shows it (`what` is null). */
+export async function copyText(text: string, what: string | null = "Copied") {
   try {
     await navigator.clipboard.writeText(text);
-    notify(what);
+    if (what) notify(what);
+    return true;
   } catch {
     notify("Windows did not let the app copy that.", "error");
+    return false;
   }
 }
 

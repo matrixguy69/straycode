@@ -1,5 +1,7 @@
 // Added by Straycode to pages shown in its preview, never to your files.
-// It does nothing until you click "Point at something" in the app.
+// It does nothing by itself: the app asks it to let you point at something, to
+// pass on a value you changed beside the page, to press the page's own start
+// button when you press Play in the app, or to film a drawing for a friend.
 (() => {
   if (window.parent === window) return;
   const names = {
@@ -103,10 +105,120 @@
     for (const h of held) removeEventListener(h, hold, { capture: true });
   }
 
+  /** A value the user changed beside the page. Only one the page has already. */
+  function turn(id, value) {
+    const all = window.KNOBS;
+    if (typeof id !== "string" || !/^[a-z][a-zA-Z0-9]{0,30}$/.test(id)) return;
+    if (!all || typeof all !== "object" || !Object.hasOwn(all, id)) return;
+    const knob = all[id];
+    if (!knob || typeof knob !== "object" || !Object.hasOwn(knob, "value")) return;
+    if (typeof knob.value !== typeof value) return;
+    if (Array.isArray(knob.value) !== Array.isArray(value)) return;
+    knob.value = value;
+    dispatchEvent(new CustomEvent("knob", { detail: { id, value } }));
+  }
+
+  let played = false;
+  /** Play was pressed in the app: the page's own start button too, once. */
+  function play() {
+    window.focus?.();
+    if (played) return;
+    const all = [...document.querySelectorAll("button")].filter((b) => {
+      const at = b.getBoundingClientRect();
+      const seen = b.checkVisibility?.({ visibilityProperty: true }) ?? true;
+      return seen && !b.disabled && at.width > 0 && at.height > 0;
+    });
+    // A button with a value inside it, such as how much fun a pet has, starts nothing.
+    const key =
+      all.find((b) => b.id === "play") ??
+      all.find((b) => /^(play|start|start game|go|begin)$/i.test(words(b)) && !b.querySelector("[id]"));
+    if (!key) return;
+    played = true;
+    key.click();
+  }
+
+  const MOST = 20 * 1024 * 1024;
+  let filming = false;
+
+  /** The largest drawing that can be seen. */
+  const stage = () => {
+    let best = null;
+    let most = 0;
+    for (const c of document.querySelectorAll("canvas")) {
+      const at = c.getBoundingClientRect();
+      const seen = c.width > 0 && c.height > 0 && (c.checkVisibility?.() ?? true);
+      if (seen && at.width * at.height > most) {
+        best = c;
+        most = at.width * at.height;
+      }
+    }
+    return best;
+  };
+
+  /** Films it for some seconds. Null if this kind of film did not work. */
+  const film = (canvas, type, seconds) =>
+    new Promise((done) => {
+      let stream = null;
+      let camera = null;
+      let timer = 0;
+      let size = 0;
+      const parts = [];
+      const end = (blob) => {
+        clearTimeout(timer);
+        for (const track of stream?.getTracks() ?? []) track.stop();
+        done(blob);
+      };
+      try {
+        // Fails when the drawing holds a picture from another place.
+        stream = canvas.captureStream(30);
+        camera = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
+        camera.ondataavailable = (e) => {
+          size += e.data.size;
+          if (size <= MOST) parts.push(e.data);
+          else if (camera.state !== "inactive") camera.stop();
+        };
+        camera.onerror = () => end(null);
+        camera.onstop = () => end(size > 0 && size <= MOST ? new Blob(parts, { type }) : null);
+        camera.start(500);
+        timer = setTimeout(() => {
+          if (camera.state !== "inactive") camera.stop();
+        }, seconds * 1000);
+      } catch {
+        end(null);
+      }
+    });
+
+  async function clip(wanted, to) {
+    const say = (what, moved = []) =>
+      parent.postMessage({ straycode: "clip", ...what }, to, moved);
+    if (filming) return say({ error: "busy" });
+    const canvas = stage();
+    if (!canvas) return say({ error: "none" });
+    filming = true;
+    try {
+      const seconds = Math.min(10, Math.max(1, Number(wanted) || 6));
+      const can = (type) => window.MediaRecorder?.isTypeSupported(type);
+      for (const type of ["video/mp4", "video/webm"].filter(can)) {
+        const blob = await film(canvas, type, seconds);
+        if (!blob) continue;
+        const data = await blob.arrayBuffer();
+        return say({ data, type }, [data]);
+      }
+      say({ error: "failed" });
+    } catch {
+      say({ error: "failed" });
+    } finally {
+      filming = false;
+    }
+  }
+
   addEventListener("message", (e) => {
-    if (e.source !== parent || typeof e.data?.straycode !== "string") return;
+    if (!e.isTrusted || e.source !== parent || typeof e.data?.straycode !== "string") return;
     app = e.origin;
     if (e.data.straycode === "point") start();
     if (e.data.straycode === "stop") stop();
+    if (e.data.straycode === "knob") turn(e.data.id, e.data.value);
+    if (e.data.straycode === "play") play();
+    if (e.data.straycode === "clip") clip(e.data.seconds, e.origin);
   });
 })();

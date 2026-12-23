@@ -127,7 +127,7 @@ export function ShareCard({ run }: { run: Shared }) {
           e.preventDefault();
           copy();
         }}
-        className="grid gap-3.5 p-5"
+        className="grid gap-4 p-5"
       >
         <h2 className="font-semibold">Share what you built</h2>
         <canvas
@@ -138,7 +138,7 @@ export function ShareCard({ run }: { run: Shared }) {
           aria-label={`${title}: ${count(run.files, "file")} changed, ${run.added} lines added, ${run.removed} removed`}
           className="w-full rounded-md border border-rule"
         />
-        <label className="grid gap-1.5">
+        <label className="grid gap-2">
           <span className="text-sm text-muted">
             Text on the picture. Everyone who gets it can read this
           </span>
@@ -147,7 +147,7 @@ export function ShareCard({ run }: { run: Shared }) {
             maxLength={140}
             data-first=""
             onChange={(e) => setTitle(e.target.value)}
-            className="h-9 rounded-md border border-edge bg-stage px-3 select-text"
+            className="h-10 rounded-md border border-edge bg-stage px-3 select-text"
           />
         </label>
         <div className="flex justify-end gap-2">
@@ -155,7 +155,7 @@ export function ShareCard({ run }: { run: Shared }) {
             Cancel
           </Button>
           <Button kind="primary" type="submit">
-            <Copy size={14} /> Copy the picture
+            <Copy size={16} strokeWidth={1.75} /> Copy the picture
           </Button>
         </div>
       </form>

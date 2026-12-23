@@ -246,7 +246,7 @@ pub fn chat() -> Vec<ToolSpec> {
         description: "Show the user a card to make a project folder for this. Only when they want something built or changed that needs files, such as an app, a game or a website. Say in one sentence what you will build.".into(),
         parameters: json!({
             "type": "object",
-            "properties": { "name": { "type": "string", "description": "Short name for the folder, such as snake-game" } },
+            "properties": { "name": { "type": "string", "description": "Short name for the folder, such as Snake game" } },
             "required": ["name"]
         }),
     });

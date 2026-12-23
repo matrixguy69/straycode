@@ -1,7 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { frames, HEIGHT, type Mood, moodOf, type SPECIES, WIDTH } from "../lib/pets";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type Path, paths, sharp, useRatio, useSharp } from "../lib/brand";
+import {
+  EDGE,
+  frames,
+  HEIGHT,
+  type Look,
+  lookAt,
+  type Mood,
+  moodOf,
+  type SPECIES,
+  WIDTH,
+  wants,
+} from "../lib/pets";
+import { brokenIn } from "../lib/playSteps";
 import { lessMotion } from "../lib/smooth";
 import { set, useApp } from "../state/store";
+import { PixelArt } from "./ui";
 
 const said: Record<Mood, string[]> = {
   // Only what is really going on, so that it is worth a look.
@@ -21,41 +43,105 @@ const petted = ["Purr"];
 
 /** How long a frame stays: six frames make about one second, as in Hermes. */
 const FRAME_MS = 180;
+/** A walk is quicker, or its feet would slide. */
+const STEP_MS = 130;
+/** How far a step takes it, in its own pixels. */
+const STRIDE = 2;
+
+const none: Path[] = [];
+const kept = new Map<string, Path[][]>();
+/** The pictures of a mood, each worked out once. */
+function drawn(kind: keyof typeof SPECIES, mood: Mood, look: Look): Path[][] {
+  const name = [kind, mood, ...look].join();
+  let all = kept.get(name);
+  if (!all) {
+    // The same picture twice is the same drawing: then nothing is drawn again.
+    const known = new Map<string, Path[]>();
+    all = frames(kind, mood, look).map((f) => {
+      const found = paths(f);
+      const key = JSON.stringify(found);
+      const same = known.get(key) ?? found;
+      known.set(key, same);
+      return same;
+    });
+    kept.set(name, all);
+  }
+  return all;
+}
 
 /** The pet, drawn pixel by pixel. */
 export function PetSprite({
   kind,
   mood,
-  size = 2.5,
+  size = 2,
+  look,
 }: {
   kind: keyof typeof SPECIES;
   mood: Mood;
   size?: number;
+  /** What it looks at while it rests. */
+  look?: Look;
 }) {
-  const all = useMemo(() => frames(kind, mood), [kind, mood]);
-  const [at, setAt] = useState(0);
+  const unit = useSharp(size);
+  const [lx, ly] = look ?? [0, 0];
+  const all = useMemo(() => drawn(kind, mood, [lx, ly]), [kind, mood, lx, ly]);
+  const [shown, setShown] = useState(all[0]);
+  const at = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pet or mood starts at its first picture
-  useEffect(() => {
-    setAt(0);
-    if (lessMotion()) return;
-    const timer = setInterval(() => setAt((n) => (n + 1) % 6), FRAME_MS);
-    return () => clearInterval(timer);
+  useLayoutEffect(() => {
+    at.current = 0;
   }, [kind, mood]);
-  const frame = all[at] ?? all[0] ?? [];
-  return (
-    <svg
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      width={WIDTH * size}
-      height={HEIGHT * size}
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      {frame.map((p) => (
-        <rect key={`${p.x},${p.y}`} x={p.x} y={p.y} width={1} height={1} fill={p.colour} />
-      ))}
-    </svg>
-  );
+  useLayoutEffect(() => {
+    setShown(all[at.current % all.length]);
+    if (lessMotion()) return;
+    const timer = setInterval(
+      () => {
+        // It rests while somebody works elsewhere.
+        if (!document.hasFocus()) return;
+        at.current = (at.current + 1) % all.length;
+        setShown(all[at.current]);
+      },
+      mood === "walk" ? STEP_MS : FRAME_MS,
+    );
+    return () => clearInterval(timer);
+  }, [all, mood]);
+  return <PixelArt all={shown ?? none} w={WIDTH} h={HEIGHT} unit={unit} />;
+}
+
+/**
+ * Where it looks: at the mouse, while that is near. Asked at most five times a
+ * second, and only when the eyes would really move is anything drawn.
+ */
+function useLook(ref: RefObject<HTMLElement | null>, on: boolean): Look {
+  const [look, setLook] = useState<Look>([0, 0]);
+  useEffect(() => {
+    const turn = ([x, y]: Look) => setLook((was) => (was[0] === x && was[1] === y ? was : [x, y]));
+    if (!on) return turn([0, 0]);
+    let timer = 0;
+    let mouse = { x: 0, y: 0 };
+    const see = () => {
+      timer = 0;
+      const box = ref.current?.getBoundingClientRect();
+      if (!box?.width || lessMotion() || !document.hasFocus()) return turn([0, 0]);
+      // Between its eyes: its tail is no part of its face.
+      turn(lookAt(mouse.x - box.left - box.width * 0.38, mouse.y - box.top - box.height * 0.55));
+    };
+    const moved = (e: PointerEvent) => {
+      mouse = { x: e.clientX, y: e.clientY };
+      if (!timer) timer = window.setTimeout(see, 200);
+    };
+    const away = () => turn([0, 0]);
+    addEventListener("pointermove", moved, { passive: true });
+    addEventListener("blur", away);
+    document.documentElement.addEventListener("pointerleave", away);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pointermove", moved);
+      removeEventListener("blur", away);
+      document.documentElement.removeEventListener("pointerleave", away);
+    };
+  }, [ref, on]);
+  return look;
 }
 
 /** How the pet feels right now, and what it says. */
@@ -68,6 +154,7 @@ function useMood() {
   });
   const history = useApp((s) => (task ? s.histories[task.id] : undefined));
   const cheer = useApp((s) => s.petCheer);
+  const chats = useApp((s) => !!s.project?.chats);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -83,15 +170,25 @@ function useMood() {
       break;
     }
   }
+  // Before a run is over nothing is asked of its steps, and they are many.
+  const over = run?.state === "done" ? run : undefined;
+  const steps = history?.steps;
+  const left = useMemo(() => wants(over, steps ?? [], chats), [over, steps, chats]);
+  const broken = useMemo(() => !!over && !!brokenIn(steps ?? [], over.id), [over, steps]);
   const cheering = now - cheer < 2500;
-  const mood = moodOf({
+  const felt = moodOf({
     state: task?.state,
     phase: history?.live?.phase,
     since: now - (run?.ended ?? task?.updated ?? 0),
     planDone,
     passed: run?.check.result === "passed",
+    wants: left,
     cheer: cheering,
   });
+  // An answer in a talk is no work that got done.
+  // And nothing to cheer about when something in it is broken.
+  const happy = felt === "wave" || felt === "celebrate" || felt === "pounce";
+  const mood = !cheering && ((felt === "wave" && chats) || (happy && broken)) ? "idle" : felt;
   const lines = said[mood];
   const line = cheering
     ? (petted[Math.floor(cheer / 1000) % petted.length] ?? "")
@@ -104,76 +201,178 @@ const cheerUp = () => set({ petCheer: Date.now() });
 /** Moods in which it has something to say. */
 const talks = new Set<Mood>(["waiting", "wave", "celebrate", "pounce", "failed"]);
 
+/** Height of the title bar with the window's own buttons. */
+const BAR = 40;
+
 /**
- * It lives on the edge of whatever is below it. When nothing is going on it
- * takes a walk now and then, and it sits still while there is work.
+ * What the pet may take of the room above its edge, in points: `lift` is how
+ * high something stands on the edge already (the plan of a task: then it sits
+ * on that), `free` how far to the left there are no words, `high` how much is
+ * free above.
+ */
+function roomAt(ground: HTMLElement, height: number) {
+  const edge = ground.getBoundingClientRect();
+  let lift = 0;
+  let free = edge.width;
+  // Its own wrapper has no height, so what stands before that counts too.
+  let el: Element = ground;
+  while (!el.previousElementSibling && el.parentElement && el.parentElement.offsetHeight === 0)
+    el = el.parentElement;
+  for (let up = el.previousElementSibling; up; up = up.previousElementSibling) {
+    if (getComputedStyle(up).position === "absolute") continue;
+    const box = up.getBoundingClientRect();
+    if (!box.height) continue;
+    if (up.tagName === "SECTION") {
+      lift = Math.max(lift, edge.top - box.top);
+      continue;
+    }
+    if (box.bottom <= edge.top - lift - height) break;
+    // Only the words themselves: a title is as wide as the page.
+    const words = document.createRange();
+    words.selectNodeContents(up);
+    for (const line of words.getClientRects())
+      if (line.width && line.bottom > edge.top - lift - height)
+        free = Math.min(free, edge.right - line.right - 8);
+  }
+  return { lift, free: Math.max(0, free), high: edge.top - lift - BAR, width: edge.width };
+}
+
+/**
+ * It lives on the edge of whatever is below it, its paws over it. When nothing
+ * is going on it takes a walk now and then, and it sits still while there is
+ * work. It never stands on words, buttons or the bar of the window.
  */
 export function PerchedPet({ size = 3, roam = 1 }: { size?: number; roam?: number }) {
   const { kind, mood, line } = useMood();
   const chatty = useApp((s) => s.settings.petTalks);
   const ground = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  // How far it is from the right end, as a share of the room it has.
-  const [walk, setWalk] = useState({ at: 0.04, ms: 0 });
+  const button = useRef<HTMLButtonElement>(null);
+  const ratio = useRatio();
+  const [place, setPlace] = useState({ lift: 0, free: 0, high: 999, width: 0 });
+  // How far it is from the right end, in its own pixels.
+  const [walk, setWalk] = useState({ at: 1, steps: 0 });
   const [walking, setWalking] = useState(false);
   const [left, setLeft] = useState(true);
   const now = mood === "sleeping" && size > 2 ? "idle" : mood;
-  const free = now === "idle";
-  const room = Math.max(0, width * roam - WIDTH * size);
-  useEffect(() => {
+  const resting = now === "idle";
+  // In a small window it is smaller, and stays away where it still has no room.
+  const fits = [size, 3, 2].find((n) => {
+    const unit = sharp(n, ratio);
+    return n <= size && place.high >= (HEIGHT - 5) * unit && place.free >= (WIDTH - 2) * unit;
+  });
+  const unit = sharp(fits ?? size, ratio);
+  const most = Math.max(1, Math.floor(Math.min(place.width * roam, place.free) / unit) - WIDTH);
+  const look = useLook(button, resting && !walking);
+  const measure = useCallback(() => {
     const el = ground.current;
     if (!el) return;
-    const watch = new ResizeObserver(() => setWidth(el.offsetWidth));
+    const next = roomAt(el, HEIGHT * sharp(size, devicePixelRatio));
+    setPlace((was) =>
+      was.lift === next.lift &&
+      was.free === next.free &&
+      was.high === next.high &&
+      was.width === next.width
+        ? was
+        : next,
+    );
+  }, [size]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another mood often comes with other things above it
+  useLayoutEffect(() => {
+    measure();
+    const el = ground.current;
+    if (!el) return;
+    const watch = new ResizeObserver(measure);
     watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+    // What stands above it can grow, come and go.
+    let above: Element | null = el.parentElement;
+    if (above && above.clientHeight === 0) above = above.parentElement;
+    if (above) watch.observe(above);
+    addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      removeEventListener("resize", measure);
+    };
+  }, [measure, mood]);
   useEffect(() => {
-    if (!free || room < 80) return;
+    if (!resting || most < 16) return;
     const next = setTimeout(
       () => {
-        if (lessMotion() || !document.hasFocus()) return setWalk((w) => ({ ...w }));
-        const at = Math.random();
-        const ms = Math.min(2600, (Math.abs(at - walk.at) * room * 1000) / 90);
+        if (lessMotion() || !document.hasFocus()) return setWalk((w) => ({ ...w, steps: 0 }));
+        // A short way: far across the whole box it would be a hurry.
+        const [from, to] = [Math.max(1, walk.at - 60), Math.min(most, walk.at + 60)];
+        const far = from + Math.random() * (to - from) - walk.at;
+        // Whole steps, so that each one ends on a pixel of the screen.
+        const steps = Math.trunc(Math.abs(far) / STRIDE);
+        const at = walk.at + Math.sign(far) * steps * STRIDE;
+        if (steps < 3) return setWalk((w) => ({ ...w, steps: 0 }));
         // Its face looks where it goes, and its tail follows.
         setLeft(at > walk.at);
-        setWalk({ at, ms });
+        setWalk({ at, steps });
         setWalking(true);
-        setTimeout(() => setWalking(false), ms);
       },
       6000 + Math.random() * 9000,
     );
     return () => clearTimeout(next);
-  }, [free, room, walk]);
+  }, [resting, most, walk]);
+  // A walk is finished before anything else: at most a few seconds.
+  useEffect(() => {
+    if (!walking) return;
+    const arrive = setTimeout(() => setWalking(false), walk.steps * STEP_MS);
+    return () => clearTimeout(arrive);
+  }, [walking, walk]);
   if (kind === "none") return null;
+  const shown = Math.min(walk.at, most);
+  const idle = mood === "sleeping" && size > 2;
   return (
     <div ref={ground} className="pointer-events-none relative z-10 h-0 w-full">
-      <div
-        className="absolute right-0 bottom-0"
-        style={{
-          transform: `translateX(${-walk.at * room}px)`,
-          transition: `transform ${walk.ms}ms linear`,
-        }}
-      >
-        {chatty && talks.has(mood) && size < 3 && (
-          <span
-            className={`fade-in absolute right-full bottom-3 mr-1 rounded-lg bg-raised px-2.5 py-1 text-sm whitespace-nowrap ${mood === "waiting" ? "text-warn" : "text-muted"}`}
-          >
-            {line}
-          </span>
-        )}
-        <button
-          type="button"
-          aria-label={`Your pet: ${mood === "sleeping" && size > 2 ? "Ready when you are" : line}`}
-          onClick={cheerUp}
-          // Its picture has empty rows below the feet.
-          style={{ marginBottom: (kind === "cat" ? -1 : -2) * size }}
-          className={`pointer-events-auto block rounded-md ${walking && kind !== "cat" ? "hops" : "hop-in"}`}
+      {fits && place.width > 0 && (
+        <div
+          className="absolute right-0"
+          style={{
+            // One row of it, the paws, lies over the edge.
+            bottom: place.lift - unit,
+            transform: `translateX(${-shown * unit}px)`,
+            // Step by step, so that its pixels stay on those of the screen.
+            transition: walking
+              ? `transform ${walk.steps * STEP_MS}ms steps(${walk.steps})`
+              : undefined,
+          }}
         >
-          <span className={`block ${left ? "" : "-scale-x-100"}`}>
-            <PetSprite kind={kind} mood={walking ? "walk" : now} size={size} />
-          </span>
-        </button>
-      </div>
+          {chatty && talks.has(mood) && size < 3 && (
+            <span
+              className={`fade-in absolute right-full bottom-3 mr-1 rounded-lg bg-raised px-2.5 py-1 text-sm whitespace-nowrap ${mood === "waiting" ? "text-warn" : "text-muted"}`}
+            >
+              {line}
+            </span>
+          )}
+          <button
+            ref={button}
+            type="button"
+            aria-label={`Your pet: ${idle ? "Ready when you are" : line}`}
+            onClick={cheerUp}
+            className="hop-in block rounded-md"
+          >
+            <span className={`relative block ${walking && !left ? "-scale-x-100" : ""}`}>
+              {/* Only the pet itself takes the mouse, not the air around it. */}
+              <span
+                className="pointer-events-auto absolute"
+                style={{
+                  left: 2 * unit,
+                  top: 6 * unit,
+                  width: 16 * unit,
+                  height: (EDGE - 6) * unit,
+                }}
+              />
+              <PetSprite
+                kind={kind}
+                mood={walking ? "walk" : now}
+                size={fits}
+                look={resting ? look : undefined}
+              />
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

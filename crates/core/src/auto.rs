@@ -3,8 +3,9 @@
 //! and not to a model.
 //!
 //! Only facts decide: what a service offers for free, what is left of it, how
-//! large a model is, and how it did here before. There are no rankings from
-//! elsewhere. The reason for every choice is shown.
+//! large a model is, and how it did here before. One small table comes from
+//! elsewhere (`TASTE`), and only counts for games and pages. The reason for
+//! every choice is shown.
 //!
 //! It never picks a model that costs money, not even when the user allows those
 //! elsewhere, and nothing outside this PC when that is switched off.
@@ -39,16 +40,85 @@ pub struct Work {
     pub label: &'static str,
     /// 0 easy, 1 ordinary, 2 hard.
     pub weight: u8,
+    /// Something to look at is made or changed: a game or a page.
+    pub visible: bool,
 }
 
+/// Families of models that are better or worse at games and pages than their
+/// size says: a part of the name, the billions of parameters it needs at
+/// least, and what is added to the score. The size counts for up to 1.6 there,
+/// so this is modest.
+///
+/// Source: Design Arena, HTML Game Dev (games in one file, compared by
+/// players), read on 2026-12-23 at
+/// https://benchmarklist.com/arenas/design_arena_html_game_dev/ among 221
+/// models: GLM-5.3 1245 points, Qwen4-35B-A3B 1208, GLM 4.7 Flash 1072,
+/// gpt-oss-120b 932, Ministral 3 8B 929. It says what players prefer, not how
+/// often a game runs, so small gaps get nothing. gpt-oss-20b was not on it and
+/// is treated like its larger sister. our notes.
+const TASTE: &[(&str, f64, f64)] = &[
+    ("glm-5", 0.0, 0.6),
+    ("glm-4.7", 0.0, 0.2),
+    ("qwen4", 20.0, 0.3),
+    ("gpt-oss", 0.0, -0.5),
+];
+/// Models below this many billions rarely make a game that runs (same page,
+/// part 3b).
+const TINY: f64 = 10.0;
+const TINY_TASTE: f64 = -0.3;
+/// From this share of a free amount on, taste no longer speaks for a model.
+const NEARLY_GONE: f64 = 0.8;
+
+/// Words for what can be seen of a game or a page.
+const SEEN: &[&str] = &[
+    "animation",
+    "background",
+    "button",
+    "buttons",
+    "colour",
+    "color",
+    "css",
+    "game",
+    "html",
+    "layout",
+    "level",
+    "levels",
+    "page",
+    "player",
+    "score",
+    "website",
+];
+
 pub fn classify(text: &str) -> Work {
+    let making = intent::makes_page(text);
+    let work = sort(text, making);
+    let seen = || {
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| SEEN.contains(&w))
+    };
+    Work {
+        visible: making || work.weight > 0 && seen(),
+        ..work
+    }
+}
+
+fn sort(text: &str, making: bool) -> Work {
     let text = text.to_lowercase();
     let words: Vec<&str> = text
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
     let any = |all: &[&str]| words.iter().any(|w| all.contains(w));
-    let work = |label, weight| Work { label, weight };
+    let work = |label, weight| Work {
+        label,
+        weight,
+        visible: false,
+    };
+    // "a quiz about flags" has few words and no verb, and is still a lot to do.
+    if making {
+        return work("something new to make", 1);
+    }
     let asks = || {
         text.contains('?')
             || any(&[
@@ -207,11 +277,7 @@ impl Candidate {
         let trouble = if self.trouble { 2.0 } else { 0.0 };
         let waits = if self.waits() { 3.0 } else { 0.0 };
         // What answered here lately beats what is only larger on paper.
-        let proven = if self.good > 0 && !self.trouble {
-            0.8
-        } else {
-            0.0
-        };
+        let proven = if self.proven() { 0.8 } else { 0.0 };
         let shut = if self.shut { 1.5 } else { 0.0 };
         // Answering is not enough: it has to get somewhere, above all with hard work.
         let lost = self.lost * (0.5 + work.weight as f64);
@@ -220,6 +286,32 @@ impl Candidate {
             - trouble
             - waits
             - shut
+    }
+
+    /// What is known about it and games or pages, see `TASTE`.
+    fn taste(&self) -> f64 {
+        let name = self.model.to_lowercase();
+        let known = TASTE
+            .iter()
+            .find(|(part, least, _)| name.contains(part) && self.size.is_none_or(|s| s >= *least));
+        match (known, self.size) {
+            (Some((_, _, taste)), _) => *taste,
+            (None, Some(size)) if size < TINY => TINY_TASTE,
+            _ => 0.0,
+        }
+    }
+
+    /// It answered here lately, and has no trouble now.
+    fn proven(&self) -> bool {
+        self.good > 0 && !self.trouble
+    }
+
+    /// Something stands in its way that taste must not make up for.
+    fn held_up(&self) -> bool {
+        self.trouble
+            || self.shut
+            || self.waits()
+            || !self.local && self.gone.is_some_and(|g| g >= NEARLY_GONE)
     }
 
     /// Who made it, as in "service::maker/model".
@@ -340,10 +432,26 @@ impl Auto {
                         && self.all[*n].maker() == c.maker()
                 })
         };
-        (0..self.all.len()).filter(free).max_by(|a, b| {
-            let score = |i: &usize| self.all[*i].score(self.work) - if same(i) { 2.5 } else { 0.0 };
-            score(a).total_cmp(&score(b))
-        })
+        let score = |i: &usize| self.all[*i].score(self.work) - if same(i) { 2.5 } else { 0.0 };
+        let best = (0..self.all.len())
+            .filter(free)
+            .max_by(|a, b| score(a).total_cmp(&score(b)))?;
+        if !self.work.visible {
+            return Some(best);
+        }
+        // Taste only decides among those that are as well off: it never beats
+        // success here, a limit, or a company that just refused.
+        let proven = self.all[best].proven();
+        (0..self.all.len())
+            .filter(free)
+            .filter(|i| {
+                let c = &self.all[*i];
+                *i == best || !c.held_up() && !same(i) && (c.proven() || !proven)
+            })
+            .max_by(|a, b| {
+                let all = |i: &usize| score(i) + self.all[*i].taste();
+                all(a).total_cmp(&all(b))
+            })
     }
 
     fn why(&self, course: &Course, at: usize) -> String {
@@ -355,6 +463,8 @@ impl Auto {
             .all(|i| self.all[i].size.unwrap_or(0.0) <= c.size.unwrap_or(0.0));
         let reason = if self.all.len() - course.out.len() == 1 {
             "It is the only free model that is ready"
+        } else if self.work.visible && c.taste() > 0.0 {
+            "People like the games and pages it makes"
         } else if c.size.is_some() && largest {
             "It is the largest free model that is ready"
         } else if c.good > 2 && c.bad == 0 {
@@ -412,10 +522,10 @@ impl Auto {
         each.dedup();
         each.truncate(6);
         Failure::NothingFree(if each.is_empty() {
-            "No free model is ready that can hold this task. Start Ollama, connect another service in Settings, or start a new task for the rest.".into()
+            "Nothing free is ready that has room for all of this. Start Ollama, connect another service in Settings, or start a new task for the rest.".into()
         } else {
             format!(
-                "No free model is left to try: {}. Wait, start Ollama or connect another service, then continue. Nothing was lost.",
+                "Nothing free is left to try: {}. Wait a little, start Ollama or connect another service, then continue. Nothing was lost.",
                 each.join(", ")
             )
         })
@@ -476,6 +586,12 @@ impl Provider for Auto {
                     .filter(|i| fits(i) && waiting != Some(*i))
                     .or_else(|| self.pick(&course, need))
                 else {
+                    // Some are ready and only too small for all of this: the engine
+                    // sums up what is old and asks again, instead of giving up.
+                    let ready = |i| !course.out.iter().any(|(n, _)| *n == i);
+                    if (0..self.all.len()).any(ready) {
+                        return Err(Failure::ContextTooLong);
+                    }
                     return Err(Self::exhausted(&mut course, &self.all));
                 };
                 let news = (course.told != Some(at)).then(|| self.why(&course, at));
@@ -725,8 +841,11 @@ mod tests {
             ("Explain every line of split.test.js", "a question", 0),
             ("Add tests for the parser", "writing tests", 1),
             ("help me with my homework bro", "something to talk about", 0),
+            ("a cat quiz", "something new to make", 1),
+            ("make a game with crash sounds", "something new to make", 1),
         ] {
-            assert_eq!(classify(text), Work { label, weight }, "{text}");
+            let work = classify(text);
+            assert_eq!((work.label, work.weight), (label, weight), "{text}");
         }
     }
 
@@ -795,7 +914,97 @@ mod tests {
     const HARD: Work = Work {
         label: "finding a mistake",
         weight: 2,
+        visible: false,
     };
+
+    const GAME: Work = Work {
+        label: "something new to make",
+        weight: 1,
+        visible: true,
+    };
+
+    #[test]
+    fn knows_when_something_to_look_at_is_made() {
+        for text in [
+            "a snake game where the snake is a cat",
+            "make me a website for my dog",
+            "make the background blue",
+            "fix the score",
+        ] {
+            assert!(classify(text).visible, "{text}");
+        }
+        for text in [
+            "Refactor the database code",
+            "what is a good snake game",
+            "Write tests for the parser",
+            "hi",
+        ] {
+            assert!(!classify(text).visible, "{text}");
+        }
+    }
+
+    #[test]
+    fn games_go_to_models_that_are_good_at_them() {
+        let all = || {
+            vec![
+                model("a", "openai/gpt-oss-120b:free", vec![]),
+                model("a", "z-ai/glm-5.3:free", vec![]),
+                model("a", "small-8b", vec![]),
+            ]
+        };
+        let pick = |work: Work, all: Vec<Candidate>| {
+            let (reply, why) = ask(&Auto::new(work, all), "go");
+            (reply.unwrap().text, why[0].clone())
+        };
+        let (name, why) = pick(GAME, all());
+        assert_eq!(name, "a::z-ai/glm-5.3:free");
+        assert_eq!(
+            why,
+            "This looks like something new to make. People like the games and pages it makes."
+        );
+        // For everything else the size counts as before.
+        assert_eq!(pick(HARD, all()).0, "a::openai/gpt-oss-120b:free");
+        // Cloudflare's three.
+        let cloud = [
+            "@cf/openai/gpt-oss-120b",
+            "@cf/openai/gpt-oss-20b",
+            "@cf/zai-org/glm-4.7-flash",
+        ];
+        let cloud = cloud.map(|n| model("cloudflare", n, vec![])).into();
+        assert_eq!(pick(GAME, cloud).0, "cloudflare::@cf/zai-org/glm-4.7-flash");
+        // A tiny one of a good family gets no praise.
+        assert!(model("here", "qwen4:4b", vec![]).taste() < 0.0);
+        assert!(model("here", "qwen4:35b", vec![]).taste() > 0.0);
+    }
+
+    #[test]
+    fn taste_beats_neither_success_here_nor_a_limit() {
+        let good = || model("b", "z-ai/glm-5.3:free", vec![]);
+        // Even a tiny one that answered here lately stays.
+        for name in ["openai/gpt-oss-120b", "tiny-1b"] {
+            let mut proven = model("a", name, vec![]);
+            proven.good = 1;
+            let auto = Auto::new(GAME, vec![good(), proven]);
+            assert_eq!(ask(&auto, "go").0.unwrap().text, format!("a::{name}"));
+        }
+        let other = || model("a", "openai/gpt-oss-120b", vec![]);
+        let mut nearly = good();
+        nearly.gone = Some(0.9);
+        let mut trouble = good();
+        trouble.trouble = true;
+        let mut shut = good();
+        shut.shut = true;
+        let mut waits = good();
+        waits.provider = Arc::new(Paced(Duration::from_secs(40)));
+        for held in [nearly, trouble, shut, waits] {
+            let auto = Auto::new(GAME, vec![held, other()]);
+            assert_eq!(ask(&auto, "go").0.unwrap().text, "a::openai/gpt-oss-120b");
+        }
+        // Alone it is used all the same.
+        let mut alone = good();
+        alone.gone = Some(0.9);
+        assert!(ask(&Auto::new(GAME, vec![alone]), "go").0.is_ok());
+    }
 
     fn ask(auto: &Auto, text: &str) -> (std::result::Result<Reply, Failure>, Vec<String>) {
         let mut seen = Vec::new();
@@ -1011,6 +1220,13 @@ mod tests {
         assert_eq!(ask(&auto, "hi").0.unwrap().text, "a::x-120b");
         let long = "word ".repeat(10_000);
         assert_eq!(ask(&auto, &long).0.unwrap().text, "b::y-4b");
+        // With none that can, the engine is asked to make room, and goes on.
+        let mut small = model("a", "x-8b", vec![]);
+        small.context = Some(8_000);
+        let auto = Auto::new(HARD, vec![small]);
+        let full = ask(&auto, &long).0.unwrap_err();
+        assert_eq!(full, Failure::ContextTooLong);
+        assert_eq!(ask(&auto, "hi").0.unwrap().text, "a::x-8b");
     }
 
     #[test]

@@ -45,22 +45,28 @@ function One({ skill }: { skill: Skill }) {
   const on = skill.from === "app" ? !chosen.includes(`-${skill.id}`) : chosen.includes(skill.id);
   return (
     <li data-setting="" className="border-b border-rule last:border-0">
-      <div className="flex items-center gap-3 py-2.5">
+      <div className="flex items-center gap-4 py-2">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="group flex min-w-0 flex-1 items-center gap-3 rounded-md text-left"
+          className="group -mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 text-left answers"
         >
           <ChevronDown
-            size={14}
+            size={16}
+            strokeWidth={1.75}
             aria-hidden="true"
             className={`shrink-0 text-muted transition-transform group-hover:text-text ${open ? "" : "-rotate-90"}`}
           />
           <span className="min-w-0">
             <span className="block font-medium">{spoken(skill.name)}</span>
-            <span className={`block text-muted ${open ? "" : "truncate"}`}>{skill.detail}</span>
+            <span
+              className={`block text-sm text-muted ${open ? "" : "truncate"}`}
+              data-tip={open ? undefined : skill.detail}
+            >
+              {skill.detail}
+            </span>
           </span>
         </button>
         <Switch

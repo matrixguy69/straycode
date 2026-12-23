@@ -195,7 +195,7 @@ export function useSuggest({
         id: `skill-${s.name}`,
         title: `/${s.name}`,
         detail: s.detail,
-        icon: <BookOpen size={14} strokeWidth={1.75} className="shrink-0 text-muted" />,
+        icon: <BookOpen size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
         run: () => insert(0, at, `Use the skill ${s.name}. `),
       }));
     return [...mine, ...apps, ...jobs];
@@ -232,7 +232,7 @@ export function useSuggest({
           // Not "enter": the list may open under a mouse that is resting.
           onMouseMove={() => setIndex(i)}
           onClick={() => h.run()}
-          className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left ${i === index ? "bg-hover" : ""}`}
+          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left active:bg-press ${i === index ? "bg-hover" : ""}`}
         >
           {h.icon}
           <span className="shrink-0">{h.title}</span>

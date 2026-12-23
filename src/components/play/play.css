@@ -1,0 +1,434 @@
+/*
+ * The toy: the screen, its knobs and the box are one piece of plastic, see
+ * drawing 2. It has its own few colours, and hands them to everything inside
+ * under the usual names, so that buttons, chips and the box fit in by themselves.
+ */
+.toy {
+  --body: light-dark(#d3c8ea, #302948);
+  --body-hi: light-dark(#f0eafc, #443b63);
+  --lip: light-dark(#9d8dc2, #1b162b);
+  --well: light-dark(#bfb1dc, #1a152a);
+  --well-line: light-dark(#8f7fb6, #120e1e);
+  --cap: light-dark(#fffdf9, #efeae2);
+  --cap-hi: #ffffff;
+  --cap-low: light-dark(#8b7bb0, #a99fb0);
+  --cap-ink: #1c1828;
+  --hue: #63c176;
+
+  --text: light-dark(#231a3a, #efeae2);
+  --muted: light-dark(#4d4070, #bdb6cf);
+  --stage: var(--body);
+  --wing: light-dark(#c6b9e2, #251f39);
+  --box: light-dark(#f4effd, #1a152a);
+  --raised: light-dark(#e4dbf5, #3b3356);
+  --fill: light-dark(#e4dbf5, #433a60);
+  --fill-hover: light-dark(#f4effd, #524775);
+  --edge: light-dark(#7d6da6, #6b6090);
+  --added: light-dark(#0f6127, #63c176);
+  --warn: light-dark(#6f4600, #e0ab4a);
+  --danger: light-dark(#9c1c15, #f0817c);
+  --track: light-dark(#1d4f9e, #79aef5);
+  --line: color-mix(in srgb, var(--text) 14%, transparent);
+  --wash: color-mix(in srgb, var(--text) 9%, transparent);
+  --press: color-mix(in srgb, var(--text) 16%, transparent);
+
+  color: var(--text);
+  background: var(--body);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 var(--body-hi),
+    0 4px 0 var(--lip),
+    0 16px 32px light-dark(#2c1c5a2e, #0006);
+}
+[data-theme="contrast"] .toy {
+  --body: #000000;
+  --body-hi: #9a9a9a;
+  --lip: #9a9a9a;
+  --well: #1c1c1c;
+  --well-line: #9a9a9a;
+  --text: #ffffff;
+  --muted: #d6d6d6;
+  --box: #0b0b0b;
+  --wing: #000000;
+  --raised: #1c1c1c;
+  --fill: #282828;
+  --fill-hover: #353535;
+  --edge: #9a9a9a;
+}
+
+/* The ground it stands on: the street at night, or its sky in the morning. */
+.yard {
+  background: light-dark(var(--wing), color-mix(in oklab, var(--wing) 88%, #000));
+}
+
+.toy-screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--well);
+  box-shadow: 0 0 0 4px var(--well-line);
+}
+/* A frame has no keyboard ring of its own that could be seen. */
+.toy-screen[data-keys="true"] {
+  box-shadow:
+    0 0 0 4px var(--well-line),
+    0 0 0 6px var(--hue);
+}
+
+/* A key of cream plastic, standing on its edge. */
+.cap-key {
+  background: var(--cap);
+  color: var(--cap-ink);
+  box-shadow: 0 3px 0 var(--cap-low);
+  &:focus-visible {
+    outline-offset: 3px;
+  }
+  &:hover:not(:disabled) {
+    background: var(--cap-hi);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 0 var(--cap-low);
+  }
+  &:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--cap-low);
+  }
+}
+
+/* A slider whose cap carries its own number. */
+.fader {
+  position: relative;
+  height: 32px;
+}
+.fader .groove {
+  position: absolute;
+  inset: 8px 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 1px 0 var(--well-line);
+}
+.fader .rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% - 40px);
+  height: 100%;
+  pointer-events: none;
+  transform: translateX(calc(var(--p) * 100%));
+}
+.fader .rail i {
+  position: absolute;
+  right: calc(100% - 20px);
+  width: 1200px;
+  height: 100%;
+  background: var(--hue);
+}
+.fader .dots {
+  position: absolute;
+  inset: 6px 18px;
+  display: flex;
+  justify-content: space-between;
+}
+.fader .dots i {
+  width: 4px;
+  height: 4px;
+  background: color-mix(in srgb, var(--text) 26%, transparent);
+}
+.fader b {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  font-weight: 400;
+  box-shadow:
+    0 3px 0 var(--cap-low),
+    0 6px 8px #0004;
+  transition:
+    background-color 120ms,
+    transform 160ms var(--ease-glide),
+    box-shadow 160ms var(--ease-glide);
+}
+.fader input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: grab;
+}
+.fader input::-webkit-slider-thumb {
+  appearance: none;
+  width: 40px;
+  height: 32px;
+}
+.fader input:hover ~ .rail b {
+  background: var(--cap-hi);
+  transform: translateY(-1px);
+  transition-duration: 0s, 100ms, 100ms;
+}
+.fader input:active {
+  cursor: grabbing;
+}
+.fader input:active ~ .rail b {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--cap-low);
+  transition-duration: 0s, 40ms, 40ms;
+}
+.fader input:focus-visible ~ .rail b {
+  outline: 2px solid var(--track);
+  outline-offset: 2px;
+}
+
+/* A few choices: one cap slides between them. */
+.seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 1px 0 var(--well-line);
+}
+.seg button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.seg button:hover {
+  background: var(--wash);
+  color: var(--text);
+}
+.seg button:active {
+  background: var(--press);
+}
+.seg button[aria-pressed="true"],
+.seg button[aria-selected="true"] {
+  background: transparent;
+  color: var(--cap-ink);
+}
+.seg .thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--n));
+  height: 28px;
+  border-radius: 8px;
+  background: var(--cap);
+  box-shadow: 0 2px 0 var(--cap-low);
+  transform: translateX(calc(var(--at) * 100%));
+  transition: transform 160ms var(--ease-glide);
+}
+/* Many choices: every one has its own cap. */
+.seg.many {
+  gap: 2px;
+}
+.seg.many button[aria-pressed="true"] {
+  background: var(--cap);
+  box-shadow: 0 2px 0 var(--cap-low);
+}
+
+.inks {
+  display: flex;
+  gap: 8px;
+  padding: 2px 4px 5px;
+}
+.inks > * {
+  position: relative;
+  flex: 1;
+  height: 25px;
+  border-radius: 8px;
+  background: var(--c);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--c) 58%, #000);
+}
+.inks > *::after {
+  content: "";
+  position: absolute;
+  inset: -4px -4px -7px;
+  border: 2px solid var(--cap);
+  border-radius: 12px;
+  opacity: 0;
+  transform: scale(0.9);
+  transition:
+    opacity 120ms,
+    transform 160ms var(--ease-glide);
+}
+:root[data-theme="light"] .inks > *::after,
+:root[data-theme="paper"] .inks > *::after,
+:root[data-theme="mint"] .inks > *::after,
+:root[data-theme="sky"] .inks > *::after {
+  border-color: var(--text);
+}
+.inks > *:hover {
+  background: color-mix(in srgb, var(--c) 82%, #fff);
+  transform: translateY(-1px);
+}
+.inks > *:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 color-mix(in srgb, var(--c) 58%, #000);
+}
+.inks > [aria-pressed="true"]::after,
+.inks > [data-on="true"]::after {
+  opacity: 1;
+  transform: none;
+}
+.inks > *:focus-visible,
+.inks > *:focus-within {
+  outline: 2px solid var(--track);
+  outline-offset: 6px;
+}
+
+.flip {
+  position: relative;
+  width: 64px;
+  height: 32px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 1px 0 var(--well-line);
+}
+.flip[aria-checked="true"] {
+  background: var(--hue);
+}
+.flip span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 26px;
+  height: 22px;
+  border-radius: 8px;
+  background: var(--cap);
+  box-shadow: 0 2px 0 var(--cap-low);
+  transition: transform 160ms var(--ease-glide);
+}
+.flip[aria-checked="true"] span {
+  transform: translateX(30px);
+}
+.flip:hover span {
+  background: var(--cap-hi);
+}
+.flip:active span {
+  scale: 0.92;
+}
+
+.slot {
+  border-radius: 8px;
+  background: var(--box);
+  box-shadow: inset 0 0 0 1px var(--line);
+  user-select: text;
+}
+.slot:hover {
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.slot:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px var(--track);
+}
+
+/* The shelf the toy stands in front of, with the other things to start from. */
+.plank {
+  background: light-dark(#cbbfe0, #211b32);
+  box-shadow:
+    inset 0 2px 0 light-dark(#e6ddf5, #3b3254),
+    inset 0 -8px 0 light-dark(#b7a9d2, #191427);
+}
+.cart {
+  position: relative;
+  flex: none;
+  color: #ffffff;
+  text-align: center;
+  background: var(--k);
+  border-radius: 12px 12px 4px 4px;
+  box-shadow:
+    inset 0 1px 0 #ffffff40,
+    inset 0 -4px 0 #0003;
+}
+.cart .grip {
+  display: block;
+  height: 16px;
+  margin: 0 16px 8px;
+  background: repeating-linear-gradient(90deg, #0000003d 0 4px, transparent 4px 8px);
+}
+.cart:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--k) 86%, #fff);
+  transform: translateY(-8px);
+}
+.cart:active:not(:disabled) {
+  transform: translateY(-4px) scale(0.98);
+}
+.cart[aria-current="true"] {
+  transform: translateY(-40px);
+}
+.cart.low:hover:not(:disabled) {
+  transform: translateY(-4px);
+}
+.cart.low[aria-current="true"] {
+  transform: translateY(-20px);
+}
+.shelf-away {
+  animation: shelf-away 220ms var(--ease-glide) forwards;
+  pointer-events: none;
+}
+@keyframes shelf-away {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* What is going on now, as a square that beats like the drawing's. */
+.beat {
+  width: 8px;
+  height: 8px;
+  background: var(--lamp);
+  animation: beat 1s steps(1) infinite;
+}
+@keyframes beat {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.rise {
+  animation: rise 220ms var(--ease-glide) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* The table of a knob comes over the panel. */
+.over {
+  animation: rise 160ms var(--ease-glide) backwards;
+}
+
+/* More of it lies below: it fades out instead of being cut. */
+.fades {
+  --above: 0px;
+  --below: 0px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--above),
+    #000 calc(100% - var(--below)),
+    transparent
+  );
+}
+.fades[data-above="true"] {
+  --above: 16px;
+}
+.fades[data-below="true"] {
+  --below: 16px;
+}

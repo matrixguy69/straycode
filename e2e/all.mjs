@@ -24,6 +24,7 @@ const suites = [
   "live",
   "windows",
   "fresh",
+  "easy",
 ];
 
 const run = (name) =>

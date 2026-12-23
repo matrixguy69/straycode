@@ -1,8 +1,9 @@
-/* Change these colours first: everything uses them. */
+/* The colours of the words and the card. The colours of the game are in knobs.js and snake.js. */
 :root {
-  --ground: #0f2118;
-  --board: #15301f;
-  --text: #d6f5dd;
+  --ground: #0c1a13;
+  --card: #15151f;
+  --edge: #3f8f55;
+  --text: #f0eeeb;
   --lamp: #ffc774;
 }
 
@@ -10,84 +11,140 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 14px;
-  padding: 16px;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--ground);
   color: var(--text);
-  font: 17px/1.4 "Segoe UI", system-ui, sans-serif;
+  font: 600 18px/1.4 "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  width: min(480px, 100%);
-}
-
-h1 {
-  margin: 0;
-  font-size: 28px;
-}
-
-header p {
-  margin: 0;
-}
-
-header span {
-  margin-left: 14px;
-  opacity: 0.65;
-}
-
-main {
-  position: relative;
-  width: min(480px, 100%, 72vh);
-}
-
-canvas {
-  display: block;
-  width: 100%;
-  border-radius: 12px;
-  background: var(--board);
+#screen {
+  position: fixed;
+  inset: 0 auto auto 0;
   image-rendering: pixelated;
   touch-action: none;
 }
 
+/* The bar at the top. */
+header {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: 48px;
+  padding: 0 16px;
+  background: #0b0b14;
+  pointer-events: none;
+}
+
+header b {
+  display: inline-block;
+  min-width: 1.2em;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+header b.up {
+  animation: up 0.25s;
+}
+
+@keyframes up {
+  40% {
+    transform: scale(1.35);
+    color: var(--lamp);
+  }
+}
+
+/* The card in the middle. Its corners are steps, like everything here. */
 #card {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 14px;
-  border-radius: 12px;
-  background: #0f2118b8;
+  position: fixed;
+  inset: 48px 0 0;
+  margin: auto auto 7vh;
+  width: min(400px, 100% - 40px);
+  height: fit-content;
+  padding: 22px 20px 24px;
+  text-align: center;
+  background: var(--card);
+  box-shadow:
+    0 -5px 0 var(--edge),
+    0 5px 0 var(--edge),
+    -5px 0 0 var(--edge),
+    5px 0 0 var(--edge);
 }
 
-#card[hidden] {
-  display: none;
+#card h1 {
+  margin: 0 0 8px;
+  line-height: 0;
 }
 
-#message {
-  margin: 0;
-  font-size: 19px;
+#card h1 canvas {
+  image-rendering: pixelated;
+}
+
+#card p {
+  margin: 0 0 16px;
+  text-wrap: balance;
 }
 
 button {
+  min-height: 48px;
+  padding: 0 32px;
   border: 0;
-  border-radius: 10px;
-  padding: 12px 30px;
   background: var(--lamp);
   color: #1d1608;
-  font: 600 18px "Segoe UI", system-ui, sans-serif;
+  font: 700 19px "Segoe UI", system-ui, sans-serif;
+  box-shadow: 0 5px 0 #b9803a;
   cursor: pointer;
 }
 
 button:hover {
-  filter: brightness(1.06);
+  background: #ffd592;
+}
+
+button:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #b9803a;
+}
+
+button:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* In a low window the card is only a small strip: the game itself stays in sight. */
+@media (max-height: 520px) {
+  #card {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px 20px;
+    width: fit-content;
+    max-width: calc(100% - 40px);
+    margin-bottom: 12px;
+    padding: 8px 16px 12px;
+  }
+
+  #card h1 {
+    margin: 0;
+  }
+
+  #card p {
+    display: none;
+  }
+
+  #card #play {
+    min-height: 40px;
+    padding: 0 22px;
+  }
 }

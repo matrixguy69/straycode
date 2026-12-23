@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flag quiz</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="screen" aria-label="A flag in the wind"></canvas>
+    <header>
+      <span id="count">Flags</span>
+      <span>Right <b id="score">0</b></span>
+    </header>
+    <section id="ask" hidden>
+      <div id="time"><i></i></div>
+      <h2 id="question" role="status"></h2>
+      <div id="answers"></div>
+    </section>
+    <section id="card">
+      <h1>Flag quiz</h1>
+      <p id="message" role="status"></p>
+      <button id="play">Start</button>
+    </section>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
+    <script src="flags.js"></script>
+    <script src="quiz.js"></script>
+  </body>
+</html>

@@ -1,12 +1,23 @@
-import { ArrowUpRight, RefreshCw, Search, X } from "lucide-react";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { ArrowLeft, ArrowUpRight, RefreshCw } from "lucide-react";
+import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { type Account, api, type KnownService, type Service, toAppError } from "../lib/api";
+import { easyModel, resting } from "../lib/thinking";
 import { agoText, count } from "../lib/time";
-import { ask, loadServices, notify } from "../state/actions";
+import { ask, changeSettings, loadServices, loadToday, notify } from "../state/actions";
+import {
+  AUTO,
+  choices,
+  findModel,
+  isFreeAway,
+  placeOf,
+  shortName,
+  useModels,
+} from "../state/models";
 import { set, useApp } from "../state/store";
 import { Mark } from "./Mark";
-import { Group, matchesQuery, Query, Row } from "./settingsUi";
+import { Group, matchesQuery, Query, Row, SearchField, selectStyle } from "./settingsUi";
 import { Button, IconButton, linkStyle, Switch } from "./ui";
+import { OnThisPc, Ways } from "./WayIn";
 
 const fail = (e: unknown) => notify(toAppError(e).message, "error");
 
@@ -85,15 +96,17 @@ function Connected({ service }: { service: Service }) {
     <section
       data-setting=""
       aria-label={service.name}
-      className="fade-in mb-2.5 rounded-lg border border-rule bg-box px-4 [&_[data-setting]]:border-t [&_[data-setting]]:border-b-0"
+      className="fade-in mb-3 rounded-lg border border-rule bg-box px-4 [&_[data-setting]]:border-t [&_[data-setting]]:border-b-0"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
         <Mark id={service.id} name={service.name} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="min-w-0 truncate font-semibold">{service.name}</h3>
+            <h3 className="min-w-0 truncate font-semibold" data-tip={service.name}>
+              {service.name}
+            </h3>
             <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-added" />
+              <span aria-hidden="true" className="size-2 rounded-full bg-added" />
               {service.local ? "Connected, on this PC" : "Connected"}
             </span>
           </div>
@@ -112,7 +125,7 @@ function Connected({ service }: { service: Service }) {
               setBusy(false);
             }}
           >
-            <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
+            <RefreshCw size={16} strokeWidth={1.75} className={busy ? "animate-spin" : ""} />
           </IconButton>
           <Button kind="quiet" onClick={() => set({ connecting: service.id })}>
             Change
@@ -197,17 +210,23 @@ function Tile({ service: k, disabled }: { service: KnownService; disabled: boole
       <Mark id={k.id} name={k.name} large={free} />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate font-medium">{k.name}</span>
+          <span className="min-w-0 truncate font-medium" data-tip={k.name}>
+            {k.name}
+          </span>
           <ArrowUpRight
-            size={14}
+            size={16}
+            strokeWidth={1.75}
             aria-hidden="true"
             className="ml-auto shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           />
         </span>
-        <span className={`text-sm text-pretty text-muted ${free ? "" : "line-clamp-2"}`}>
+        <span
+          className={`text-sm text-pretty text-muted ${free ? "" : "line-clamp-2"}`}
+          data-tip={free ? undefined : k.summary}
+        >
           {k.summary}
         </span>
-        <span className="mt-1.5 flex flex-wrap gap-1 empty:hidden">
+        <span className="mt-2 flex flex-wrap gap-1 empty:hidden">
           {(FREE_FACTS[k.id] ?? []).map((f) => (
             <Tag key={f}>{f}</Tag>
           ))}
@@ -251,24 +270,14 @@ function Shop({
   const already = typed ? connected.find((c) => matchesQuery(typed, c.name)) : undefined;
   if (all && !found.length) return null;
   return (
-    <section className="mb-9">
-      <div className="sticky -top-9 z-10 -mx-1 mb-4 grid gap-2.5 bg-stage px-1 pt-3 pb-2">
-        <label className="flex h-9 items-center gap-2.5 rounded-md border border-rule bg-box px-3 transition-colors focus-within:border-edge hover:border-edge">
-          <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
-          <input
-            aria-label="Search services"
-            value={typed}
-            spellCheck={false}
-            placeholder={`Search ${open.length} services`}
-            onChange={(e) => setTyped(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted"
-          />
-          {typed && (
-            <IconButton label="Clear" className="-mr-1.5 size-6" onClick={() => setTyped("")}>
-              <X size={13} />
-            </IconButton>
-          )}
-        </label>
+    <section className="mb-8">
+      <div className="sticky -top-8 z-10 -mx-1 mb-4 grid gap-3 bg-stage px-1 pt-3 pb-2">
+        <SearchField
+          label="Search services"
+          placeholder={`Search ${open.length} services`}
+          value={typed}
+          onChange={setTyped}
+        />
         <div role="group" aria-label="Kind of service" className="slides flex flex-wrap gap-1">
           {GROUPS.map((g) => (
             <button
@@ -276,7 +285,7 @@ function Shop({
               type="button"
               aria-pressed={group === g.id}
               onClick={() => setGroup(g.id)}
-              className="h-7 rounded-md px-2.5 text-sm text-muted transition-[color,background-color,transform] hover:bg-hover hover:text-text active:scale-[0.97] aria-pressed:bg-fill aria-pressed:text-text"
+              className="h-8 rounded-md px-3 text-sm text-muted answers hover:text-text active:scale-[0.97] aria-pressed:bg-raised aria-pressed:text-text"
             >
               {g.label}
             </button>
@@ -286,7 +295,7 @@ function Shop({
       {free.length > 0 && (
         <>
           <h3 className="mb-2 font-semibold">Free to use</h3>
-          <div className="mb-7 grid grid-cols-2 gap-2.5 @max-lg:grid-cols-1">
+          <div className="mb-6 grid grid-cols-2 gap-3 @max-lg:grid-cols-1">
             {free.map((k) => (
               <Tile key={k.id} service={k} disabled={disabled} />
             ))}
@@ -296,10 +305,10 @@ function Shop({
       {paid.length > 0 && (
         <>
           <h3 className="font-semibold">Paid, with your own account</h3>
-          <p className="mb-2.5 text-muted">
+          <p className="mb-3 text-sm text-muted">
             They charge you, not this app. Free Auto never uses them.
           </p>
-          <div className="grid grid-cols-2 gap-2.5 @max-lg:grid-cols-1">
+          <div className="grid grid-cols-2 gap-3 @max-lg:grid-cols-1">
             {paid.map((k) => (
               <Tile key={k.id} service={k} disabled={disabled} />
             ))}
@@ -323,7 +332,177 @@ function Shop({
   );
 }
 
+/** Takes the key and everything known about a service away again, after a yes. */
+async function disconnect(service: Service) {
+  const answer = await ask({
+    title: `Disconnect ${service.name}?`,
+    body: "The cat doesn't use it any more, and a key you gave is deleted from this PC. Everything you made stays.",
+    actions: [{ id: "remove", label: "Disconnect", kind: "danger" }],
+  });
+  if (!answer) return;
+  await api.removeService(service.id).catch(fail);
+  await loadServices();
+}
+
+/** What is used, in one sentence, and the ways to get something else. */
+function Plain({ more }: { more: () => void }) {
+  const id = useId();
+  const query = useContext(Query);
+  const models = useModels();
+  const today = useApp((s) => s.today);
+  const settings = useApp((s) => s.settings);
+  const [here, setHere] = useState(false);
+  useEffect(() => void loadToday(), []);
+  const { services, ollama } = models;
+  const rest = resting(models, today);
+  const now = easyModel(models, today, settings);
+  const connected = services?.connected ?? [];
+  const inOllama = ollama?.state === "running" && ollama.models.some((m) => !m.remote && m.tools);
+  // Free ones are picked by the cat. Only what costs money has to be chosen by a person.
+  const chosen = settings.defaultModel;
+  const dear = choices(models).filter((c) => c.usable && !c.free);
+  const place = placeOf(now ?? AUTO, services);
+  const text =
+    now === null
+      ? rest.length
+        ? `The free amount at ${rest.map((s) => s.name).join(" and ")} is used up for now.`
+        : dear.length
+          ? "What is connected costs money, so the cat only uses it once you choose it below."
+          : "Nothing yet. You can play and change games without it. To make new ones, choose a way below."
+      : now === AUTO
+        ? place === "a model on this PC"
+          ? "On this PC. Nothing you write leaves it."
+          : `The best free one that is ready, at ${place}. What you write is sent there.`
+        : `${shortName(now, services)}, at ${place}.${isFreeAway(now, services) ? "" : services?.connected.some((s) => s.name === place && !s.local) ? " It may cost money there." : ""}`;
+  return (
+    <>
+      <Group title="What it uses now">
+        <Row
+          label={now === null ? "The cat can't think right now" : "The cat is ready"}
+          hint={text}
+          keywords="model free auto ai online services used"
+        />
+        {(dear.length > 0 || (chosen !== null && chosen !== AUTO)) && (
+          <Row
+            label="Choose it yourself"
+            hint="Without a choice it takes the best free one."
+            htmlFor={id}
+            keywords="model paid"
+          >
+            <select
+              id={id}
+              value={chosen === AUTO ? "" : (chosen ?? "")}
+              onChange={(e) => changeSettings({ defaultModel: e.target.value || null })}
+              className={selectStyle}
+            >
+              <option value="">The best free one</option>
+              {chosen && chosen !== AUTO && !findModel(models, chosen) && (
+                <option value={chosen}>{shortName(chosen, services)}</option>
+              )}
+              {choices(models)
+                .filter((c) => c.usable)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {`${c.label}, ${c.place}${c.free ? "" : ", costs money"}`}
+                  </option>
+                ))}
+            </select>
+          </Row>
+        )}
+        {connected.map((s) => (
+          <Row
+            key={s.id}
+            label={s.name}
+            icon={<Mark id={s.id} name={s.name} />}
+            hint={
+              services?.local_only && !s.local
+                ? "Resting: only thinking on this PC is allowed."
+                : rest.includes(s)
+                  ? "Its free amount is used up for now."
+                  : s.local
+                    ? "On this PC"
+                    : "Online"
+            }
+            keywords="service connected disconnect"
+          >
+            <Button kind="quiet" onClick={() => disconnect(s)}>
+              Disconnect
+            </Button>
+          </Row>
+        ))}
+        {inOllama && (
+          <Row
+            label="Ollama"
+            hint="On this PC"
+            keywords="local"
+            icon={<Mark id="ollama" name="Ollama" />}
+          />
+        )}
+      </Group>
+      {!query && (
+        <section className="mb-8">
+          <h3 className="mb-2 font-semibold">Ways to think</h3>
+          {here ? (
+            <div className="rounded-lg border border-rule bg-box p-4">
+              <OnThisPc />
+              <Button kind="quiet" className="mt-3 -ml-3" onClick={() => setHere(false)}>
+                Back
+              </Button>
+            </div>
+          ) : (
+            <Ways
+              rest={rest}
+              open={(step) => {
+                if (step === "here") setHere(true);
+                else set({ connecting: step === "free" ? "kilo" : "openrouter" });
+              }}
+            />
+          )}
+        </section>
+      )}
+      <Group title="More">
+        <Row
+          label="More services"
+          hint="Many others, most of them with an account that costs money. The words there are for people who know them."
+          keywords="service provider api key paid lm studio"
+        >
+          <Button onClick={more}>Show all</Button>
+        </Row>
+        <Row
+          label="Only think on this PC"
+          hint="Nothing you write is sent to a service, even if one is connected."
+          keywords="local only offline privacy"
+        >
+          <Rule
+            label="Only think on this PC"
+            on={services?.local_only ?? false}
+            change={api.setLocalOnly}
+          />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
 export function ServicesPage() {
+  const coder = useApp((s) => s.settings.coder);
+  const [all, setAll] = useState(false);
+  const ready = useApp((s) => !!s.services);
+  if (coder) return <Services />;
+  if (!ready) return <span className="shuttle block" />;
+  if (!all) return <Plain more={() => setAll(true)} />;
+  return (
+    <>
+      <Button className="mb-4" onClick={() => setAll(false)}>
+        <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+        Only the simple ways
+      </Button>
+      <Services />
+    </>
+  );
+}
+
+function Services() {
   const services = useApp((s) => s.services);
   if (!services) return <span className="shuttle block" />;
   const { connected, known, local_only } = services;
@@ -331,7 +510,7 @@ export function ServicesPage() {
   const away = connected.some((c) => !c.local);
   return (
     <div className="@container">
-      <p className="mb-5 text-pretty text-muted">
+      <p className="mb-6 text-pretty text-muted">
         Connect your own account at a service to use its models. What the agent reads then leaves
         your PC, unless you use models on this PC.
       </p>
@@ -373,8 +552,8 @@ export function ServicesPage() {
           <Rule label="Only models on this PC" on={local_only} change={api.setLocalOnly} />
         </Row>
       </Group>
-      <details className="mb-9">
-        <summary className="text-muted transition-colors hover:text-text">
+      <details className="mb-8">
+        <summary className="-ml-2 inline-flex h-8 items-center rounded-md px-2 text-muted answers hover:text-text">
           Not possible for now, and why
         </summary>
         <div className="mt-2">

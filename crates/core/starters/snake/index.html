@@ -7,17 +7,18 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <canvas id="screen" aria-label="The garden of the snake"></canvas>
     <header>
-      <h1>Snake</h1>
-      <p>Score <b id="score">0</b> <span>Best <b id="best">0</b></span></p>
+      <span>Score <b id="score">0</b></span>
+      <span>Best <b id="best">0</b></span>
     </header>
-    <main>
-      <canvas id="board" width="400" height="400" aria-label="The board"></canvas>
-      <div id="card">
-        <p id="message">Arrow keys or a swipe</p>
-        <button id="play">Play</button>
-      </div>
-    </main>
+    <section id="card">
+      <h1>Snake</h1>
+      <p id="message" role="status"></p>
+      <button id="play">Play</button>
+    </section>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
     <script src="snake.js"></script>
   </body>
 </html>

@@ -95,7 +95,7 @@ const look = EditorView.theme({
     paddingInline: "6px",
   },
   ".cm-panels": { backgroundColor: "var(--wing)", color: "var(--text)" },
-  ".cm-panels-top": { borderBottom: "1px solid var(--rule)" },
+  ".cm-panels-top": { borderBottom: "1px solid var(--line)" },
 });
 
 /** Compares the text with the saved file, to mark the lines that differ. */
@@ -334,7 +334,7 @@ const eolNames = { lf: "LF", crlf: "CRLF", mixed: "Mixed line endings" };
 function Footer({ tab }: { tab: Tab }) {
   const cursor = useApp((s) => s.cursor);
   return (
-    <footer className="flex h-9 shrink-0 items-center gap-4 border-t border-rule pr-3 pl-4 text-sm whitespace-nowrap text-muted">
+    <footer className="flex h-8 shrink-0 items-center gap-4 border-t border-rule pr-3 pl-4 text-sm whitespace-nowrap text-muted">
       {tab.saving ? (
         <span role="status">Saving…</span>
       ) : tab.dirty ? (
@@ -348,14 +348,14 @@ function Footer({ tab }: { tab: Tab }) {
             data-tip="Save file"
             data-keys="Mod+S"
             onClick={() => saveTab(tab.path)}
-            className="h-6 rounded-md bg-text px-2.5 font-semibold text-stage hover:opacity-90 focus-visible:outline-offset-2"
+            className="h-6 rounded-sm bg-text px-3 font-semibold text-stage hover:opacity-90 focus-visible:outline-offset-2 active:scale-[0.97]"
           >
             Save
           </button>
         </span>
       ) : (
-        <span role="status" className="flex items-center gap-1.5">
-          <Check size={13} aria-hidden="true" />
+        <span role="status" className="flex items-center gap-2">
+          <Check size={16} strokeWidth={1.75} aria-hidden="true" />
           Saved
         </span>
       )}

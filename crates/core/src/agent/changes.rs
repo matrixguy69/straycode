@@ -3,10 +3,11 @@
 //! Every change is the content before and the content after. Both are stored
 //! before the disk is touched, so a crash at any moment can be sorted out, and
 //! undo never depends on Git. A file is only written when it is still exactly
-//! what the change was made for; anything else is the user's work.
+//! what the change was made for; anything else is the user's work. The one
+//! exception are values in `knobs.js`: setting them is play, see `aim`.
 
 use super::record::{FileDiff, FileDoes};
-use crate::{files, Error, ErrorCode, Project, Result, Store};
+use crate::{files, knobs, Error, ErrorCode, Project, Result, Store};
 use rusqlite::params;
 use serde::Serialize;
 
@@ -274,7 +275,7 @@ fn chains(store: &Store, task: i64) -> Result<Vec<Chain>> {
         let (run, change) = row?;
         match all.iter_mut().find(|c| c.change.path == change.path) {
             Some(c) => {
-                c.mixed |= c.change.after != change.before;
+                c.mixed |= !same(&change.path, &c.change.after, &change.before);
                 c.change.after = change.after;
                 c.run = run;
             }
@@ -297,7 +298,8 @@ pub fn net(store: &Store, project: &Project, task: i64) -> Result<Vec<Net>> {
         .map(|c| Net {
             file: c.change.describe(),
             version: c.change.after.as_deref().map(files::version_of),
-            untouched: on_disk(project, &c.change.path).is_ok_and(|now| now == c.change.after),
+            untouched: on_disk(project, &c.change.path)
+                .is_ok_and(|now| same(&c.change.path, &now, &c.change.after)),
             mixed: c.mixed,
         })
         .collect())
@@ -449,6 +451,34 @@ pub fn redo(store: &Store, project: &Project, run: i64, only: Option<&str>) -> R
 
 type Content = Option<Vec<u8>>;
 
+/// Nobody has worked on the file between these two states. Values the user set
+/// by hand in `knobs.js` do not count.
+fn same(path: &str, a: &Content, b: &Content) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) if path == knobs::FILE => knobs::only_values_differ(a, b),
+        _ => a == b,
+    }
+}
+
+/// What to write to bring a file from `from` to `to`, when `here` is on the
+/// disk. `None`: somebody worked on it, so it is left alone.
+///
+/// Values the user set beside the game go along, except those the step itself
+/// changes: "make it faster" taken back means the old speed.
+fn aim(path: &str, here: &Content, from: &Content, to: &Content) -> Option<Content> {
+    if here == from || here == to {
+        return Some(to.clone());
+    }
+    if same(path, here, from) {
+        return Some(match (here, from, to) {
+            (Some(here), Some(from), Some(to)) => Some(knobs::carry(here, from, to)),
+            _ => to.clone(),
+        });
+    }
+    // It was written before a crash, values and all, but not noted.
+    same(path, here, to).then(|| here.clone())
+}
+
 fn shift(
     store: &Store,
     project: &Project,
@@ -466,13 +496,24 @@ fn shift(
         let (from, to) = ways(s.change);
         let here = on_disk(project, &path);
         // A crash during undo may have written the file but not the note about it.
-        if !here.as_ref().is_ok_and(|h| *h == to) {
-            if here.is_ok_and(|h| h == from) && put(project, &path, &to).is_ok() {
-            } else {
-                out.files.retain(|f| *f != path);
-                out.skipped.push(path);
-                continue;
-            }
+        let goal = here
+            .as_ref()
+            .ok()
+            .and_then(|here| Some((here, aim(&path, here, &from, &to)?)));
+        let Some((here, goal)) =
+            goal.filter(|(here, goal)| *here == goal || put(project, &path, goal).is_ok())
+        else {
+            out.files.retain(|f| *f != path);
+            out.skipped.push(path);
+            continue;
+        };
+        // The file goes back, and with it something the user may have set by hand
+        // where the step changed it too. Kept for when the step is made again.
+        if state == "undone" && here.is_some() && *here != from && *here != goal {
+            store.db.execute(
+                "UPDATE changes SET after = ?2 WHERE id = ?1",
+                params![s.id, here],
+            )?;
         }
         store.db.execute(
             "UPDATE changes SET state = ?2 WHERE id = ?1",
@@ -580,6 +621,81 @@ mod tests {
         let r = undo(&d.s, &d.p, d.run, None).unwrap();
         assert_eq!((r.files.len(), r.skipped), (0, vec!["a.txt".to_string()]));
         assert_eq!(d.read("a.txt").as_deref(), Some("agent, then me"));
+    }
+
+    fn game(speed: i32, hero: &str, more: &str) -> String {
+        format!(
+            r#"window.KNOBS = {{
+  "speed": {{ "name": "Speed", "kind": "range", "min": 1, "max": 10, "step": 1, "value": {speed} }},
+  "hero": {{ "name": "Hero", "kind": "text", "max": 9, "value": "{hero}" }}{more}
+}};
+"#
+        )
+    }
+
+    const WALLS: &str = r#",
+  "walls": { "name": "Walls", "kind": "switch", "value": true }"#;
+
+    #[test]
+    fn playing_with_the_knobs_never_stands_in_the_way() {
+        let d = desk();
+        let task = d.s.run_owner(d.run).unwrap().0;
+        let (first, second) = (game(4, "cat", ""), game(6, "cat", WALLS));
+        d.apply(change("knobs.js", None, Some(&first))).unwrap();
+        d.write("knobs.js", &game(5, "cat", ""));
+        // The agent sees what the user set and goes on from there.
+        let begun = game(5, "cat", "");
+        let run = d.s.start_run(task, "m", Mode::Ask, 8192).unwrap().id;
+        let faster = [change("knobs.js", Some(&begun), Some(&second))];
+        apply(&d.s, &d.p, run, &faster).unwrap();
+        d.write("knobs.js", &game(9, "dog", WALLS));
+        let all = net(&d.s, &d.p, task).unwrap();
+        assert!(all[0].untouched && !all[0].mixed);
+        // The run made it faster and added walls; the dog is the user's.
+        let r = undo(&d.s, &d.p, run, None).unwrap();
+        assert!(r.skipped.is_empty());
+        assert_eq!(d.read("knobs.js").unwrap(), game(5, "dog", ""));
+        // Made again, it is as the user left it, their own speed too.
+        redo(&d.s, &d.p, run, None).unwrap();
+        assert_eq!(d.read("knobs.js").unwrap(), game(9, "dog", WALLS));
+        for r in [d.run, run] {
+            let said = super::super::record::Body::Note {
+                title: "x".into(),
+                text: "x".into(),
+            };
+            d.s.add_step(r, 0, said).unwrap();
+        }
+        // To the very beginning and back: the game comes again as it was played.
+        let gone = go_to(&d.s, &d.p, task, 0).unwrap();
+        assert!(gone.skipped.is_empty());
+        assert_eq!(d.read("knobs.js"), None);
+        assert!(go_to(&d.s, &d.p, task, run).unwrap().skipped.is_empty());
+        assert_eq!(d.read("knobs.js").unwrap(), game(9, "dog", WALLS));
+        // Real work on it still counts, and so does the same in another file.
+        let mine = game(6, "dog", WALLS).replace("Speed", "How fast");
+        d.write("knobs.js", &mine);
+        assert_eq!(undo(&d.s, &d.p, run, None).unwrap().skipped, ["knobs.js"]);
+        assert_eq!(d.read("knobs.js").unwrap(), mine);
+        d.apply(change("other.js", None, Some(&first))).unwrap();
+        d.write("other.js", &begun);
+        assert!(undo(&d.s, &d.p, d.run, None)
+            .unwrap()
+            .skipped
+            .contains(&"other.js".to_string()));
+    }
+
+    #[test]
+    fn a_crash_while_values_are_carried_along_is_sorted_out() {
+        let d = desk();
+        let (before, after) = (game(4, "cat", ""), game(4, "cat", WALLS));
+        d.write("knobs.js", &before);
+        d.apply(change("knobs.js", Some(&before), Some(&after)))
+            .unwrap();
+        // Undo wrote the file, with the user's dog, and then the power went.
+        d.write("knobs.js", &game(4, "dog", ""));
+        assert!(undo(&d.s, &d.p, d.run, None).unwrap().skipped.is_empty());
+        assert_eq!(d.read("knobs.js").unwrap(), game(4, "dog", ""));
+        assert!(changed_paths(&d.s, d.run).unwrap().is_empty());
     }
 
     #[test]

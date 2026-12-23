@@ -1,6 +1,6 @@
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
-import { matchesQuery, Query } from "./settingsUi";
+import { matchesQuery, Query, SearchField } from "./settingsUi";
 
 interface All {
   parts: { name: string; version: string; licence: string; home: string; texts: number[] }[];
@@ -21,23 +21,19 @@ export function Licences() {
   if (!wanted) return null;
   const found = all?.parts.filter((p) => matchesQuery(typed, p.name, p.licence)) ?? [];
   return (
-    <section data-setting="" className="mb-9">
+    <section data-setting="" className="mb-8">
       <h3 className="font-semibold">Built with</h3>
-      <p className="mt-0.5 mb-3 text-pretty text-muted">
+      <p className="mt-0.5 mb-3 text-sm text-pretty text-muted">
         Straycode stands on the work of many people{all && `: ${all.parts.length} open parts`}.
         Thank you. Their licences are here in full.
       </p>
-      <label className="mb-2 flex h-9 items-center gap-2.5 rounded-md border border-rule bg-box px-3 transition-colors focus-within:border-edge hover:border-edge">
-        <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
-        <input
-          aria-label="Search licences"
-          value={typed}
-          spellCheck={false}
-          placeholder="Search by name or licence"
-          onChange={(e) => setTyped(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted"
-        />
-      </label>
+      <SearchField
+        label="Search licences"
+        placeholder="Search by name or licence"
+        value={typed}
+        onChange={setTyped}
+        className="mb-2"
+      />
       <ul
         aria-label="Licences"
         className="max-h-[28rem] overflow-y-auto rounded-lg border border-rule bg-box px-4"
@@ -51,14 +47,17 @@ export function Licences() {
                 type="button"
                 aria-expanded={on}
                 onClick={() => setOpen(on ? null : id)}
-                className="group flex w-full items-center gap-3 py-2 text-left"
+                className="group -mx-2 flex w-[calc(100%+16px)] items-center gap-3 min-h-10 rounded-md px-2 py-1 text-left answers"
               >
                 <ChevronDown
-                  size={14}
+                  size={16}
+                  strokeWidth={1.75}
                   aria-hidden="true"
                   className={`shrink-0 text-muted transition-transform group-hover:text-text ${on ? "" : "-rotate-90"}`}
                 />
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className="min-w-0 flex-1 truncate" data-tip={p.name}>
+                  {p.name}
+                </span>
                 <span className="shrink-0 text-sm text-muted">{p.licence}</span>
               </button>
               {on && (

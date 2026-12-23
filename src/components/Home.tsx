@@ -101,7 +101,7 @@ function Open({ task }: { task: Task }) {
       <button
         type="button"
         onClick={() => openTask(task.id)}
-        className="group flex h-10 w-full items-center gap-3 rounded-md px-3 text-left transition-colors hover:bg-hover"
+        className="group flex h-10 w-full items-center gap-3 rounded-md px-3 text-left answers"
       >
         <StatusDot kind={kind} />
         <span className="min-w-0 flex-1 truncate">{taskName(task)}</span>
@@ -160,11 +160,7 @@ function StartFree() {
 const Title = ({ text, more, onMore }: { text: string; more: string; onMore: () => void }) => (
   <div className="mb-2.5 flex items-baseline justify-between px-0.5">
     <h2 className="font-pixel text-3xl leading-none">{text}</h2>
-    <button
-      type="button"
-      onClick={onMore}
-      className="rounded-sm text-muted transition-colors hover:text-text"
-    >
+    <button type="button" onClick={onMore} className="link">
       {more}
     </button>
   </div>
@@ -181,7 +177,7 @@ function Small({ starter: s }: { starter: Starter }) {
       className="tile group block w-full overflow-hidden rounded-lg border border-rule bg-box text-left"
     >
       <span className="block aspect-[16/10] overflow-hidden border-b border-rule">
-        <Poster id={s.id} className="transition-transform duration-300 group-hover:scale-[1.04]" />
+        <Poster id={s.id} />
       </span>
       <span className="block px-3 py-2.5">
         <span className="block truncate">{s.title}</span>
@@ -238,7 +234,7 @@ const fill = (text: string) => {
 };
 
 const chip =
-  "flex h-8 items-center gap-2 rounded-md bg-raised px-3 text-left transition-[background-color,transform] hover:bg-fill-hover active:scale-[0.98]";
+  "flex h-8 items-center gap-2 rounded-md bg-raised px-3 text-left hover:bg-fill-hover active:scale-[0.98]";
 
 /** Something new: one box, a few ways to begin, and what is still open. */
 export function Home() {
@@ -259,7 +255,7 @@ export function Home() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-[800px] flex-col px-6 pt-[clamp(28px,15vh,132px)] pb-10">
-        <h1 className="pb-5 pl-0.5 font-pixel text-4xl text-balance break-words @min-[521px]:pr-28 @max-[640px]:text-3xl">
+        <h1 className="pb-5 font-pixel text-4xl text-balance break-words @min-[521px]:pr-28 @max-[640px]:text-3xl">
           {chats
             ? `${hello}${hello.endsWith("?") ? "" : "."} What's up?`
             : starter
@@ -338,7 +334,7 @@ export function Home() {
         />
         {open.length > 0 && !chats && (
           <section aria-label="Still open" className="mt-9">
-            <h2 className="mb-1.5 pl-0.5 font-pixel text-3xl">Still open</h2>
+            <h2 className="mb-1.5 font-pixel text-3xl">Still open</h2>
             <ul className="-mx-2.5">
               {open.map((t) => (
                 <Open key={t.id} task={t} />
@@ -349,7 +345,7 @@ export function Home() {
         {chats && <Lately />}
         {recent.length > 0 && !chats && (
           <section aria-label="Lately" className="mt-9">
-            <h2 className="mb-1.5 pl-0.5 font-pixel text-3xl">Lately</h2>
+            <h2 className="mb-1.5 font-pixel text-3xl">Lately</h2>
             <ul className="-mx-2.5">
               {recent.map((t) => (
                 <Open key={t.id} task={t} />

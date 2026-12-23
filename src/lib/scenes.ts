@@ -3,6 +3,13 @@ export type SceneKind = (typeof SCENES)[number];
 
 type Paint = (ctx: CanvasRenderingContext2D, w: number, h: number, time: number) => void;
 
+export interface Area {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /** The same numbers every time, so a scene looks the same after each start. */
 function numbers(seed: number) {
   let n = seed;
@@ -16,8 +23,14 @@ const wrap = (n: number) => n - Math.floor(n);
 /**
  * Draws one moment of a scene. Everything follows from the time alone, so it
  * can stop and go on without keeping anything. Small squares, like the pet.
+ * w and h count the pixels of the drawing; how large they are shown is up to
+ * the caller. On `clear` stand words: no stars there.
  */
-export function painter(kind: SceneKind, colour: (name: string) => string): Paint {
+export function painter(
+  kind: SceneKind,
+  colour: (name: string) => string,
+  clear: () => Area | null = () => null,
+): Paint {
   const next = numbers(kind.length * 7919);
   const many = (n: number) =>
     Array.from({ length: n }, () => ({ x: next(), y: next(), a: next(), b: next() }));
@@ -26,7 +39,7 @@ export function painter(kind: SceneKind, colour: (name: string) => string): Pain
   const track = colour("--track");
   switch (kind) {
     case "street":
-      return street(colour);
+      return street(colour, clear);
     case "stars": {
       const all = many(110);
       return (ctx, w, h, t) => {
@@ -119,12 +132,16 @@ export function painter(kind: SceneKind, colour: (name: string) => string): Pain
 /** Height of the street, in points of the screen. */
 export const STREET = 300;
 
+/** How large one pixel of a scene is asked for, in points, when it is w points wide. */
+export const grain = (kind: SceneKind, w: number) =>
+  kind === "street" ? Math.max(4, Math.round(w / 230)) : 1;
+
 /**
  * Houses at night with a moon, or a morning in light themes. The houses are
  * drawn once for a size and then only copied; what moves are a few stars and
  * the light in one window or another.
  */
-function street(colour: (name: string) => string): Paint {
+function street(colour: (name: string) => string, clear: () => Area | null): Paint {
   const [sky, far, near, ridge] = ["--sky", "--far", "--near", "--ridge"].map(colour) as [
     string,
     string,
@@ -138,19 +155,16 @@ function street(colour: (name: string) => string): Paint {
   let still: OffscreenCanvas | null = null;
   let stars: { x: number; y: number; c: string; a: number }[] = [];
   let panes: { x: number; y: number; a: number }[] = [];
-  const build = (w: number, h: number) => {
-    // One pixel of the drawing, in points: always a whole number, so it stays sharp.
-    const u = Math.max(4, Math.round(w / 230));
-    const cols = Math.ceil(w / u);
-    const rows = Math.ceil(h / u);
+  let key = "";
+  const build = (cols: number, rows: number, words: Area | null) => {
     const next = numbers(4711);
     const int = (n: number) => Math.floor(next() * n);
-    const page = new OffscreenCanvas(w, h);
+    const page = new OffscreenCanvas(cols, rows);
     const ctx = page.getContext("2d");
     if (!ctx) return page;
     const dot = (x: number, y: number, a: number, b: number, c: string) => {
       ctx.fillStyle = c;
-      ctx.fillRect(x * u, y * u, a * u, b * u);
+      ctx.fillRect(x, y, a, b);
     };
     dot(0, 0, cols, rows, sky);
     stars = [];
@@ -160,9 +174,12 @@ function street(colour: (name: string) => string): Paint {
         const x = int(cols);
         const y = int(rows * 0.66);
         const c = [track, track, text][i % 3] ?? text;
-        if (i % 4 === 0) stars.push({ x: x * u, y: y * u, c, a: next() });
+        const a = next();
+        if (words && x >= words.left && x < words.right && y >= words.top && y < words.bottom)
+          continue;
+        if (i % 4 === 0) stars.push({ x, y, c, a });
         else {
-          ctx.globalAlpha = 0.25 + next() * 0.4;
+          ctx.globalAlpha = 0.25 + a * 0.4;
           dot(x, y, 1, 1, c);
         }
       }
@@ -193,7 +210,7 @@ function street(colour: (name: string) => string): Paint {
       for (let py = y + 2; py < rows - 1; py += 3) {
         for (let px = x + 2; px < x + a - 1; px += 3) {
           if (next() < 0.64) continue;
-          if (next() < 0.16) panes.push({ x: px * u, y: py * u, a: next() });
+          if (next() < 0.16) panes.push({ x: px, y: py, a: next() });
           else {
             ctx.globalAlpha = night ? 0.45 + next() * 0.5 : 0.5;
             dot(px, py, 1, 1, lamp);
@@ -206,21 +223,23 @@ function street(colour: (name: string) => string): Paint {
     return page;
   };
   return (ctx, w, h, t) => {
-    if (!still || still.width !== w || still.height !== h) still = build(w, h);
+    const words = clear();
+    const now = [w, h, words?.left, words?.top, words?.right, words?.bottom].join();
+    if (!still || key !== now) still = build(w, h, words);
+    key = now;
     ctx.globalAlpha = 1;
     ctx.drawImage(still, 0, 0);
-    const u = Math.max(4, Math.round(w / 230));
     for (const s of stars) {
       ctx.fillStyle = s.c;
       ctx.globalAlpha = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin(t * (0.5 + s.a) + s.a * 40));
-      ctx.fillRect(s.x, s.y, u, u);
+      ctx.fillRect(s.x, s.y, 1, 1);
     }
     ctx.fillStyle = lamp;
     for (const p of panes) {
       // Somebody comes home, somebody goes to bed.
       if (Math.sin(t * 0.07 + p.a * 60) < -0.2) continue;
       ctx.globalAlpha = 0.85;
-      ctx.fillRect(p.x, p.y, u, u);
+      ctx.fillRect(p.x, p.y, 1, 1);
     }
     ctx.globalAlpha = 1;
   };

@@ -2,6 +2,24 @@
 
 Written for people who use the app. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0 (2026-12-24)
+
+**Open it and you are playing. Change it, and it's yours.**
+
+- **A street instead of a form.** The app opens on a pixel street at night: an arcade with games, a shop with pages, and your own house. Everything you make lights a window in it
+- **Play at once**, without an account, a key or the internet
+- **Knobs**: change speed, colours, who you are and more beside the running game. No AI needed, so it works for everybody and on every PC
+- **New starters**: Rooftop cat, Night drive, a flag quiz and a taco shop. The old ones look and play better
+- **The game is the screen**: large, with full screen, "Point at something", how it looks on a phone, and earlier versions as pictures
+- **Watch it being made**: the cat builds, with steps that say what really happens, until "Your game is ready"
+- **Send to a friend**: one file that opens on any PC, a short clip, or the way to a link for phones
+- **One honest question** about how the cat should think, only when you ask for something new. What you wrote is kept
+- When two repairs did not help, it stops and offers the last version that worked
+- **"I can code"** in the settings brings back files, terminal, Git, models and numbers. Nothing was taken away
+- Every button, link, menu and switch answers the mouse and the keyboard better; a new cat, a new icon, sharp pixels at every Windows scaling
+- Corrected: Cloudflare Workers AI is for people aged 18 or older
+- Messages appear one at a time and no longer cover what you type
+
 ## 0.2.0 (2026-12-23)
 
 **An AI you can just talk to, that also builds things.**

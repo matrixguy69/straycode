@@ -1,9 +1,7 @@
 # About me
 
-A page of your own. Change the words, the colours and the cards.
+A page of your own: your words, your picture, your colour.
 
-- `index.html`: the words
-- `style.css`: how it looks. The colours are at the top
-- `page.js`: what the button does
+`knobs.js` holds the words and what the app's knobs change, `page.js` draws the picture, `style.css` is the look.
 
-Tell the agent who you are and what you like, and it writes the page for you.
+Ask for a change, or say who you are and let your page be written.

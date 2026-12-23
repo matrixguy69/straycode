@@ -12,8 +12,18 @@ import {
 import { glide } from "../lib/glide";
 import { type OwnWindow, ownWindow } from "../lib/ownWindow";
 import { baseName, isWithin, joinPath, movePath, parentOf } from "../lib/paths";
+import { easyModel } from "../lib/thinking";
 import { buffers } from "./buffers";
-import { AUTO, findModel, leavesPc, type Models, modelName, placeOf, shortName } from "./models";
+import {
+  AUTO,
+  answeredBy,
+  findModel,
+  leavesPc,
+  type Models,
+  modelName,
+  placeOf,
+  shortName,
+} from "./models";
 import { defaultSettings, type Mode, parseSettings, type Settings, ZOOMS } from "./settings";
 import {
   type DialogRequest,
@@ -31,10 +41,8 @@ import {
 let noticeId = 0;
 
 export function notify(text: string, kind: "info" | "error" = "info") {
-  const id = ++noticeId;
-  set((s) => ({ notices: [...s.notices.slice(-2), { id, kind, text }] }));
-  // Errors stay long enough to be read twice.
-  setTimeout(() => dismiss(id), kind === "info" ? 5000 : 20_000);
+  // How long it stays is up to the notice: it waits while somebody reads it.
+  set((s) => ({ notices: [...s.notices.slice(-2), { id: ++noticeId, kind, text }] }));
 }
 
 export const dismiss = (id: number) =>
@@ -83,8 +91,24 @@ export async function boot() {
     if (!get().project) await openChats();
     // Only now: whoever is quick would be thrown out of what they just opened.
     set({ boot: "ready" });
+    if (before03(s.settings)) {
+      notify("New: the street. Files, Git and models are still here: Settings, I can code.");
+      // Saved with what they have seen now, so this is said once.
+      changeSettings({});
+    }
   } catch (e) {
     set({ boot: { error: toAppError(e).message } });
+  }
+}
+
+/** Settings that were kept by 0.2 or older. Without any, the app is new here. */
+export function before03(json: string | null): boolean {
+  if (!json) return false;
+  try {
+    const saved = JSON.parse(json);
+    return typeof saved === "object" && saved !== null && !(saved.since >= 11);
+  } catch {
+    return false;
   }
 }
 
@@ -129,10 +153,11 @@ async function applyProtection(on: boolean) {
 
 /** Back to the beginning, except for the layout and the model used last. */
 export function resetSettings() {
-  const { mode, sidebarOpen, sidebarWidth, filesOpen, split, splitDown, panelSide, model } =
+  const { coder, mode, sidebarOpen, sidebarWidth, filesOpen, split, splitDown, panelSide, model } =
     get().settings;
   changeSettings({
     ...defaultSettings,
+    coder,
     mode,
     sidebarOpen,
     sidebarWidth,
@@ -632,7 +657,12 @@ export async function pickModel(key: string, model: string) {
   const before = key === "new" ? undefined : tasks.find((t) => t.id === id);
   // What was said so far stayed on this PC. It must not leave by a slip of the mouse.
   if (before?.state && before.model && leavesPc(model, services)) {
-    if (!leavesPc(before.model, services)) {
+    // "auto" stayed here as long as only models on this PC answered.
+    const used = answeredBy(get().histories[id]);
+    const stayed = used.length
+      ? !used.some((m) => leavesPc(m, services))
+      : !leavesPc(before.model, services);
+    if (stayed) {
       const place = placeOf(model, services);
       const answer = await ask({
         title: `Send this task to ${place}?`,
@@ -652,7 +682,7 @@ export async function pickModel(key: string, model: string) {
 
 /** Returns the id of the saved task. */
 export async function saveDraft(key: string): Promise<number | undefined> {
-  const { project, drafts, ollama, services, settings } = get();
+  const { project, drafts, ollama, services, settings, today } = get();
   const draft = drafts[key];
   if (!project || !draft?.request.trim()) return;
   try {
@@ -661,7 +691,11 @@ export async function saveDraft(key: string): Promise<number | undefined> {
       request: draft.request,
       files: draft.files,
       line: 0,
-      model: draftModel(draft, { ollama, services }, settings.defaultModel ?? settings.model),
+      model: settings.coder
+        ? draftModel(draft, { ollama, services }, settings.defaultModel ?? settings.model)
+        : // Nobody is asked: the best free one, unless one was chosen for good.
+          (easyModel({ ollama, services }, today, settings) ??
+          easyModel({ ollama, services }, [], settings)),
     });
     if (get().project?.id !== project.id) return;
     await glide(() => {

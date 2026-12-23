@@ -65,7 +65,7 @@ export function PanelGrip() {
         label="Move the panel: drag, or click for places"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        className="size-8! cursor-grab touch-none active:cursor-grabbing"
+        className="cursor-grab touch-none active:cursor-grabbing"
         onPointerDown={(e) => {
           from.current = { x: e.clientX, y: e.clientY };
           dragged.current = false;
@@ -89,10 +89,10 @@ export function PanelGrip() {
         onClick={(e) => {
           if (dragged.current) return;
           const box = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: box.right - 200, y: box.bottom + 6 });
+          setAt(at ? null : { x: box.right - 200, y: box.bottom + 4 });
         }}
       >
-        <GripVertical size={14} strokeWidth={1.75} />
+        <GripVertical size={16} strokeWidth={1.75} />
       </IconButton>
       {at && (
         <Menu
@@ -103,7 +103,7 @@ export function PanelGrip() {
             id: s.id,
             label: s.label,
             disabled: s.id === side,
-            icon: <s.icon size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+            icon: <s.icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
             run: () => changeSettings({ panelSide: s.id }),
           }))}
         />

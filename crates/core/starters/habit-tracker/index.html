@@ -7,18 +7,20 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="scene"><canvas id="screen" aria-label="It grows with everything you tick"></canvas></div>
     <main>
       <header>
-        <h1>This week</h1>
-        <p id="sum"></p>
+        <h1 id="title">This week</h1>
+        <p id="sum" role="status"></p>
       </header>
-      <div id="chart" aria-hidden="true"></div>
       <ul id="habits"></ul>
       <form id="add">
         <input id="name" placeholder="A new habit" aria-label="A new habit" maxlength="40" required />
         <button>Add</button>
       </form>
     </main>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
     <script src="habits.js"></script>
   </body>
 </html>

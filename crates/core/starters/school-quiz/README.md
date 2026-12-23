@@ -1,9 +1,7 @@
 # School quiz
 
-Paste what you have to learn, get asked about it. Your questions stay on this PC.
+Get asked about what you have to learn. Your questions stay on this PC.
 
-- `index.html`: the page
-- `style.css`: how it looks
-- `quiz.js`: the questions and how they are asked
+`knobs.js` holds the questions and what the app's knobs change, `quiz.js` how they are asked, `style.css` the look.
 
-Ask for a change, for example: a timer, typing the answer instead of choosing, or asking the wrong ones again. In the chat you can also paste your notes and say "make questions from this".
+Ask for a change, or paste your notes in the chat and say "make questions from this".

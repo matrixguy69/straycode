@@ -23,6 +23,11 @@ export const THEMES = [
 export type Theme = (typeof THEMES)[number];
 
 export interface Settings {
+  /**
+   * "I can code": files, terminal, Git, models and numbers are in sight. Off, the
+   * app is a street, a game and a conversation (see Easy.tsx).
+   */
+  coder: boolean;
   // General
   startup: "start" | "last";
   sendKey: "enter" | "mod";
@@ -120,6 +125,7 @@ export const SIDEBAR = { min: 208, max: 420 };
 export const SPLIT = { min: 0.28, max: 0.72 };
 
 export const defaultSettings: Settings = {
+  coder: false,
   startup: "start",
   sendKey: "enter",
   alertWaiting: true,
@@ -174,7 +180,7 @@ export const defaultSettings: Settings = {
   sidebarOpen: true,
   sidebarWidth: 280,
   filesOpen: false,
-  since: 10,
+  since: 11,
   split: 0.47,
   panelSide: "right",
   splitDown: 0.6,
@@ -193,6 +199,7 @@ const flag: Rule = (v) => typeof v === "boolean";
 const name: Rule = (v) => v === null || (typeof v === "string" && v.length < 300);
 
 const rules: Record<keyof Settings, Rule> = {
+  coder: flag,
   startup: oneOf("start", "last"),
   sendKey: oneOf("enter", "mod"),
   alertWaiting: flag,
@@ -279,8 +286,9 @@ export function parseSettings(json: string | null): Settings {
   // Version 0.2: a look of its own. Whoever had chosen another scene keeps it.
   if (((raw.since as number | undefined) ?? 0) < 10) {
     if (out.scene === "stars") out.scene = "street";
-    out.since = 10;
   }
+  // Version 0.3: everybody starts on the street; `coder` brings the rest back.
+  out.since = Math.max(defaultSettings.since, (raw.since as number | undefined) ?? 0);
   return out as unknown as Settings;
 }
 

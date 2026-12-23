@@ -114,7 +114,8 @@
       "documentationUrl": "https://developers.cloudflare.com/workers-ai/",
       "keyUrl": "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
       "termsUrl": "https://www.cloudflare.com/terms/",
-      "minimumAge": null,
+      "minimumAge": 18,
+      "minimumAgeSource": "Its privacy policy says the services are not intended for people under eighteen; the contract itself names no age. https://www.cloudflare.com/privacypolicy/ (2026-12-23). A change to 16 from 2027-01-15 is reported: read it again then.",
       "freeAvailability": "daily",
       "modelListIncludes": [
         "contextLength",

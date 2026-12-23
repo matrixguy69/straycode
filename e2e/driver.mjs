@@ -9,7 +9,16 @@ import { chromium } from "playwright-core";
 
 const hidden = fileURLToPath(new URL("./hidden.ps1", import.meta.url));
 
-export async function launch({ exe, work, data, port, problems = [], env = {}, fold = false }) {
+export async function launch({
+  exe,
+  work,
+  data,
+  port,
+  problems = [],
+  env = {},
+  fold = false,
+  coder = true,
+}) {
   const started = performance.now();
   // On a computer of GitHub nobody can be disturbed, and it may have no second
   // desktop, so the app starts there as it does for everybody else.
@@ -26,6 +35,8 @@ export async function launch({ exe, work, data, port, problems = [], env = {}, f
         PATCHBAY_TEST_MEMORY: "32,24,0",
         ...env,
         PATCHBAY_DATA_DIR: data,
+        // Without it the app opens on the street, as for everybody.
+        ...(coder ? { PATCHBAY_CODER: "1" } : {}),
         WEBVIEW2_USER_DATA_FOLDER: path.join(work, "webview"),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       },
@@ -81,7 +92,7 @@ export async function launch({ exe, work, data, port, problems = [], env = {}, f
     const old = JSON.parse((await ask("startup")).settings ?? "{}");
     const finished = fold ? "fold" : "open";
     if ((old.finished ?? "fold") === finished) return false;
-    await ask("save_settings", { json: JSON.stringify({ since: 10, ...old, finished }) });
+    await ask("save_settings", { json: JSON.stringify({ since: 11, ...old, finished }) });
     return true;
   }, fold);
   if (again) {

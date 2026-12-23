@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { DiffLine, FileDiff } from "../lib/api";
 import { useColours } from "../lib/useColours";
 import { Pieces } from "./Pieces";
+import { Checkbox } from "./ui";
 
 const sum = (files: FileDiff[], key: "added" | "removed") =>
   files.reduce((n, f) => n + f.diff[key], 0);
@@ -54,7 +55,7 @@ export function DiffLines({
           >
             <span
               aria-hidden="true"
-              className="inline-block w-10 pr-2.5 text-right text-muted select-none"
+              className="inline-block w-10 pr-2 text-right text-muted select-none"
             >
               {n}
             </span>
@@ -101,12 +102,7 @@ export function Diff({
         >
           {chosen && toggle && (
             <label className="flex h-8 items-center gap-2 px-3 text-sm text-muted">
-              <input
-                type="checkbox"
-                checked={chosen[i] ?? true}
-                onChange={() => toggle(i)}
-                className="accent-text"
-              />
+              <Checkbox checked={chosen[i] ?? true} onChange={() => toggle(i)} />
               Part {i + 1}
               {chosen[i] === false && " (left out)"}
             </label>

@@ -310,7 +310,7 @@ export function LiveMap() {
   const facts = `${count(files.length, "file")}, ${been.length - changed} read, ${changed} changed`;
   return (
     <section aria-label="Live map" className="fade-in flex min-h-0 flex-1 flex-col bg-wing">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-rule pr-1.5 pl-4">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-rule pr-1 pl-4">
         <h2 className="sr-only">Live map</h2>
         <p className="min-w-0 flex-1 truncate text-sm text-muted">{under?.path ?? facts}</p>
         {moved && (
@@ -322,7 +322,7 @@ export function LiveMap() {
               paintNow.current();
             }}
           >
-            <Maximize size={14} />
+            <Maximize size={16} strokeWidth={1.75} />
           </IconButton>
         )}
       </header>
@@ -368,13 +368,24 @@ export function LiveMap() {
               <li key={v.path}>
                 <button
                   type="button"
+                  data-tip={v.path}
                   onClick={() => openFile(v.path)}
-                  className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover"
+                  className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left answers"
                 >
                   {v.did === "changed" ? (
-                    <Pencil size={13} className="shrink-0 text-added" aria-label="Changed" />
+                    <Pencil
+                      size={16}
+                      strokeWidth={1.75}
+                      className="shrink-0 text-added"
+                      aria-label="Changed"
+                    />
                   ) : (
-                    <FileText size={13} className="shrink-0 text-track" aria-label="Read" />
+                    <FileText
+                      size={16}
+                      strokeWidth={1.75}
+                      className="shrink-0 text-track"
+                      aria-label="Read"
+                    />
                   )}
                   <span className="shrink-0">{baseName(v.path)}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-muted">

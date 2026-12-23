@@ -314,6 +314,12 @@ pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
         "(() => { const b = document.body; if (!b) return true;
           return !b.innerText.trim() && !b.querySelector('canvas, svg, img, video, input, button, iframe'); })()",
     )? == true;
+    // A bar at the edge is no part of the picture. If it stays, it stays.
+    let _ = window.run(
+        "(() => { const s = document.createElement('style');
+          s.textContent = '::-webkit-scrollbar { display: none }';
+          document.head?.append(s); return true; })()",
+    );
     let shot = window.ask(
         "Page.captureScreenshot",
         json!({

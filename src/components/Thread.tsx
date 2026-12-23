@@ -11,19 +11,20 @@ import {
 } from "react";
 import type { Run, Step, Task } from "../lib/api";
 import { current, type Piece, parts } from "../lib/conversation";
+import { selecting } from "../lib/selecting";
 import { count } from "../lib/time";
 import { NARROW } from "../state/actions";
 import { isActive, loadHistory, startRun } from "../state/agent";
 import { findModel, useModels } from "../state/models";
 import { frontOf } from "../state/panel";
-import { mayStart, set, useApp } from "../state/store";
+import { hasFolder, mayStart, set, useApp } from "../state/store";
 import { OwnCopy } from "./OwnCopy";
 import { Party } from "./Party";
 import { PerchedPet } from "./Pet";
 import { PromptBox } from "./PromptBox";
 import { Plan, RunSteps, Said } from "./RunSteps";
 import { useStanding } from "./standing";
-import { Button, IconButton } from "./ui";
+import { Button } from "./ui";
 
 /** Keeps the newest step in sight, unless the user has scrolled up to read. */
 function useFollow(area: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>) {
@@ -43,7 +44,7 @@ function useFollow(area: RefObject<HTMLElement | null>, content: RefObject<HTMLE
       const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       if (near) stick.current = true;
       else if (performance.now() - touched < 600) stick.current = false;
-      setAway(!stick.current);
+      setAway(!near && (!stick.current || selecting(el)));
     };
     // A click on something in the conversation, such as Allow, is no scrolling:
     // only the scroll bar, which belongs to the area itself, is.
@@ -73,7 +74,10 @@ function useFollow(area: RefObject<HTMLElement | null>, content: RefObject<HTMLE
     const inner = content.current;
     if (!el || !inner) return;
     const watch = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
+      if (!stick.current) return;
+      // What is being selected must not run away from the mouse.
+      if (selecting(el)) setAway(el.scrollHeight - el.scrollTop - el.clientHeight >= 80);
+      else el.scrollTop = el.scrollHeight;
     });
     // The conversation grows, or its window shrinks, for example when the
     // plan appears below it.
@@ -89,7 +93,9 @@ function useFollow(area: RefObject<HTMLElement | null>, content: RefObject<HTMLE
     stick.current = true;
     setAway(false);
     const el = area.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (selecting(el)) getSelection()?.removeAllRanges();
+    el.scrollTop = el.scrollHeight;
   }, [area]);
   return { away, leave, follow };
 }
@@ -121,15 +127,12 @@ function PlanDock({ steps, run }: { steps: Step[]; run: Run | undefined }) {
   if (!active || !plan || plan.done >= plan.steps.length || beside) return null;
   const now = plan.steps[plan.done] ?? "";
   return (
-    <section
-      aria-label="Plan"
-      className="float-in mb-2 rounded-lg border border-rule bg-box px-3.5 py-1.5"
-    >
+    <section aria-label="Plan" className="float-in mb-2 rounded-lg border border-rule bg-box p-1">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex h-7 w-full items-center gap-2 text-left text-sm text-muted hover:text-text"
+        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted answers hover:text-text"
       >
         <span className="font-medium text-text">Plan</span>
         <span className="tabular-nums">
@@ -137,12 +140,13 @@ function PlanDock({ steps, run }: { steps: Step[]; run: Run | undefined }) {
         </span>
         {!open && <span className="min-w-0 flex-1 truncate">{now}</span>}
         <ChevronDown
-          size={13}
+          size={16}
+          strokeWidth={1.75}
           className={`ml-auto shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
         />
       </button>
       {open && (
-        <div className="max-h-44 overflow-y-auto pb-1 text-sm [&>div]:my-0 [&_p]:hidden">
+        <div className="max-h-44 overflow-y-auto px-2 pb-1 text-sm [&>div]:my-0 [&_p]:hidden">
           <Plan steps={plan.steps} done={plan.done} active />
         </div>
       )}
@@ -152,6 +156,7 @@ function PlanDock({ steps, run }: { steps: Step[]; run: Run | undefined }) {
 
 /** Saved earlier but never sent to the agent. */
 function NotStarted({ task }: { task: Task }) {
+  const coder = useApp((s) => s.settings.coder);
   const models = useModels();
   const free = useApp((s) => mayStart(s, task.id));
   const ready = !!findModel(models, task.model)?.usable;
@@ -160,9 +165,13 @@ function NotStarted({ task }: { task: Task }) {
       <Said text={task.request} files={task.files} />
       <div className="flex items-center justify-end gap-3">
         <span className="text-muted">
-          {ready ? "Not started yet" : "Choose a model below to start"}
+          {ready || !coder ? "Not started yet" : "Choose a model below to start"}
         </span>
-        <Button kind="primary" disabled={!ready || !free} onClick={() => startRun(task.id)}>
+        <Button
+          kind="primary"
+          disabled={(!ready && coder) || !free}
+          onClick={() => startRun(task.id)}
+        >
           Start
         </Button>
       </div>
@@ -173,6 +182,7 @@ function NotStarted({ task }: { task: Task }) {
 /** What a changed message replaced. Kept to look at, but the model no longer gets it. */
 function Aside({ task, pieces, undoable, undone, wanted }: AsideProps) {
   const [open, setOpen] = useState(false);
+  const coder = useApp((s) => s.settings.coder);
   if (wanted && !open) setOpen(true);
   const said = pieces.flatMap((p) => p.steps).filter((s) => s.body.kind === "user").length;
   return (
@@ -181,16 +191,21 @@ function Aside({ task, pieces, undoable, undone, wanted }: AsideProps) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-mx-2 flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-muted hover:bg-hover hover:text-text"
+        className="-mx-2 flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-muted answers hover:text-text"
       >
-        <History size={14} strokeWidth={1.75} className="shrink-0" />
+        <History size={16} strokeWidth={1.75} className="shrink-0" />
         Earlier version, {count(said, "message")}
-        <ChevronRight size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight
+          size={16}
+          strokeWidth={1.75}
+          className={`transition-transform ${open ? "rotate-90" : ""}`}
+        />
       </button>
       {open && (
-        <div className="mt-2 ml-[7px] border-l border-rule pl-4">
+        <div className="mt-2 ml-2 border-l border-rule pl-4">
           <p className="mb-4 text-sm text-muted">
-            The message below was changed, so the agent no longer sees this part.
+            The message below was changed, so the {coder ? "agent" : "cat"} no longer sees this
+            part.
           </p>
           {pieces.map(({ run, steps }, i) => (
             <RunSteps
@@ -234,6 +249,8 @@ export function Thread({ task }: { task: Task }) {
   const { text } = useStanding(task);
   // One cat, however many conversations.
   const inUse = useApp((s) => s.task === task.id);
+  const folder = useApp(hasFolder);
+  const coder = useApp((s) => s.settings.coder);
   const area = useRef<HTMLDivElement>(null);
   const runs = history?.runs ?? noRuns;
   const last = runs.at(-1);
@@ -247,6 +264,10 @@ export function Thread({ task }: { task: Task }) {
   // What was replaced takes one line, so it does not count as something to draw.
   const steps = useMemo(() => current(all), [all]);
   const shown = useMemo(() => parts(runs, all), [runs, all]);
+  // How many steps came while the user was reading further up.
+  const [read, setRead] = useState(steps.length);
+  if (!away && read !== steps.length) setRead(steps.length);
+  const fresh = Math.max(0, steps.length - read);
   const counting = shown.flatMap((p) => (p.aside ? [] : [p.piece.run]));
   // Drawing thousands of steps makes the window slow, so old ones wait for a click.
   const [hidden, setHidden] = useState(0);
@@ -307,7 +328,7 @@ export function Thread({ task }: { task: Task }) {
         <article
           ref={content}
           style={{ "--chat": `${size}px` } as CSSProperties}
-          className={`chat mx-auto w-full ${width} px-6 pt-8 pb-14`}
+          className={`chat mx-auto w-full ${width} ${coder ? "px-6" : "px-6 @max-[440px]:px-2"} pt-8 pb-14`}
         >
           {hidden > 0 && (
             <div className="mb-6 flex justify-center">
@@ -363,24 +384,34 @@ export function Thread({ task }: { task: Task }) {
           ))}
         </article>
       </div>
-      <div className={`relative mx-auto w-full ${width} shrink-0 px-6 pb-4`}>
-        {away && (
-          <IconButton
-            label="Go to the newest step"
-            onClick={follow}
-            className="absolute -top-10 left-1/2 size-8! -translate-x-1/2 rounded-full! border border-edge bg-raised shadow-float"
-          >
-            <ArrowDown size={15} />
-          </IconButton>
-        )}
-        <PlanDock steps={steps} run={last} />
+      <div
+        data-dock
+        className={`relative mx-auto w-full ${width} shrink-0 ${coder ? "px-6" : "px-6 @max-[440px]:px-0"} pb-4`}
+      >
+        {/* Always there, so that it can also leave softly. */}
+        <button
+          type="button"
+          aria-label="Go to the newest step"
+          data-tip="Go to the newest step"
+          onClick={follow}
+          className={`absolute -top-10 left-1/2 z-10 flex h-8 min-w-8 -translate-x-1/2 items-center justify-center gap-1 rounded-full border border-rule bg-raised px-2 text-sm text-muted shadow-float transition-[opacity,scale,visibility] duration-120 hover:bg-fill-hover hover:text-text ${away ? "active:scale-95" : "invisible scale-90 opacity-0"}`}
+        >
+          <ArrowDown size={16} strokeWidth={1.75} className="shrink-0" />
+          {fresh > 0 && <span className="pr-1 tabular-nums">{fresh} new</span>}
+        </button>
+        {coder && <PlanDock steps={steps} run={last} />}
         <Party task={task.id} />
         {/* Further up it would sit on what is being read. */}
         <div className={`transition-opacity ${away || !inUse ? "invisible opacity-0" : ""}`}>
           <PerchedPet size={2} />
         </div>
         {task.copy && <OwnCopy key={task.id} task={task.id} />}
-        <PromptBox task={task} run={last} />
+        <PromptBox
+          task={task}
+          run={last}
+          word={folder ? "Change it" : "Say it"}
+          placeholder={folder ? undefined : "Answer, or say what you want to make"}
+        />
       </div>
     </div>
   );

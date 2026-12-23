@@ -34,7 +34,7 @@ const byExtension = new Map(
 );
 
 /** Shape and colour hint at the file type. The name next to it carries the meaning. */
-export function FileIcon({ name, size = 15 }: { name: string; size?: number }) {
+export function FileIcon({ name, size = 16 }: { name: string; size?: number }) {
   const lower = name.toLowerCase();
   const found = lower.startsWith(".git")
     ? { Icon: GitBranch, colour: "text-muted" }

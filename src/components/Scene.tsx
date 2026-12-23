@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { painter, type SceneKind, STREET } from "../lib/scenes";
+import { onRatio, sharp } from "../lib/brand";
+import { type Area, grain, painter, type SceneKind, STREET } from "../lib/scenes";
 import { lessMotion } from "../lib/smooth";
 import { useApp } from "../state/store";
 
@@ -42,9 +43,9 @@ function Canvas({ kind, quiet }: { kind: SceneKind; quiet: boolean }) {
       return found;
     };
     const rate = kind === "street" ? SLOW : FRAME;
-    const draw = painter(kind, colour);
-    // Blurred light needs few pixels: drawn small and stretched, it costs next to nothing.
-    const scale = kind === "aurora" ? 0.06 : 1;
+    // Where the title of the page stands, in pixels of the drawing.
+    let words: Area | null = null;
+    const draw = painter(kind, colour, () => words);
     let frame = 0;
     let last = 0;
     const still = lessMotion();
@@ -66,12 +67,34 @@ function Canvas({ kind, quiet }: { kind: SceneKind; quiet: boolean }) {
       if (still || document.hidden || !document.hasFocus()) return rest();
       if (!frame) frame = requestAnimationFrame(step);
     };
-    const size = new ResizeObserver(() => {
-      el.width = Math.max(1, Math.round(el.clientWidth * scale));
-      el.height = Math.max(1, Math.round(el.clientHeight * scale));
+    const frameOf = el.parentElement ?? el;
+    const fit = () => {
+      const [w, h] = [frameOf.clientWidth, frameOf.clientHeight];
+      // Blurred light needs few pixels: drawn small and stretched, it costs next to nothing.
+      const blur = kind === "aurora";
+      const unit = blur ? 1 / 0.06 : sharp(grain(kind, w), devicePixelRatio);
+      const count = blur ? Math.round : Math.ceil;
+      el.width = Math.max(1, count(w / unit));
+      el.height = Math.max(1, count(h / unit));
+      // One pixel of the drawing covers whole pixels of the screen, so it stays sharp.
+      el.style.width = blur ? "100%" : `${el.width * unit}px`;
+      el.style.height = blur ? "100%" : `${el.height * unit}px`;
+      const title = kind === "street" && el.closest("main")?.querySelector("h1");
+      if (title) {
+        const from = el.getBoundingClientRect();
+        const box = title.getBoundingClientRect();
+        words = {
+          left: Math.floor((box.left - from.left) / unit) - 2,
+          top: Math.floor((box.top - from.top) / unit) - 2,
+          right: Math.ceil((box.right - from.left) / unit) + 2,
+          bottom: Math.ceil((box.bottom - from.top) / unit),
+        };
+      }
       paint(performance.now());
-    });
-    size.observe(el);
+    };
+    const size = new ResizeObserver(fit);
+    size.observe(frameOf);
+    const forget = onRatio(fit);
     wake();
     addEventListener("focus", wake);
     addEventListener("blur", rest);
@@ -79,6 +102,7 @@ function Canvas({ kind, quiet }: { kind: SceneKind; quiet: boolean }) {
     return () => {
       rest();
       size.disconnect();
+      forget();
       removeEventListener("focus", wake);
       removeEventListener("blur", rest);
       document.removeEventListener("visibilitychange", wake);
@@ -89,17 +113,25 @@ function Canvas({ kind, quiet }: { kind: SceneKind; quiet: boolean }) {
       <div
         aria-hidden="true"
         style={{ height: STREET }}
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 [mask-image:linear-gradient(black_62%,transparent)]"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden [mask-image:linear-gradient(black_62%,transparent)]"
       >
-        <canvas ref={ref} data-scene={kind} className="size-full" />
+        <canvas
+          ref={ref}
+          data-scene={kind}
+          className="block max-w-none [image-rendering:pixelated]"
+        />
       </div>
     );
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 -z-10 size-full transition-opacity duration-500 ${quiet ? "opacity-35" : ""}`}
+      className={`pointer-events-none absolute inset-0 -z-10 size-full overflow-hidden transition-opacity duration-500 ${quiet ? "opacity-35" : ""}`}
     >
-      <canvas ref={ref} data-scene={kind} className="size-full" />
+      <canvas
+        ref={ref}
+        data-scene={kind}
+        className={`block max-w-none ${kind === "aurora" ? "" : "[image-rendering:pixelated]"}`}
+      />
     </div>
   );
 }

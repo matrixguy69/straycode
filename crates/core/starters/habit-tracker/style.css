@@ -1,8 +1,10 @@
+/* "Colour" is a knob: habits.js sets it. */
 :root {
-  --ground: #201c10;
-  --card: #322c19;
-  --text: #fbf4df;
-  --lamp: #ffc774;
+  --ground: #12121b;
+  --card: #1f1f2d;
+  --text: #f0eeeb;
+  --soft: #b5b0c0;
+  --colour: #ffc774;
 }
 
 * {
@@ -11,66 +13,64 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
-  padding: 32px 16px;
   background: var(--ground);
   color: var(--text);
-  font: 17px/1.4 "Segoe UI", system-ui, sans-serif;
+  font: 18px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+/* The picture at the top grows with what you tick. */
+#scene {
+  height: clamp(190px, 38vh, 320px);
+  overflow: hidden;
+  background: #0b0b18;
+  border-bottom: 5px solid var(--colour);
+}
+
+/* It stays in sight while you tick, when there is room. */
+@media (min-height: 560px) {
+  #scene {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
+
+#screen {
+  display: block;
+  image-rendering: pixelated;
 }
 
 main {
-  max-width: 560px;
+  max-width: 720px;
   margin: 0 auto;
+  padding: 22px 16px 48px;
 }
 
 header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
+  gap: 2px 16px;
+  margin-bottom: 16px;
 }
 
 h1 {
   margin: 0;
-  font-size: 32px;
+  font-size: 34px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 #sum {
   margin: 0;
-  opacity: 0.75;
-}
-
-#chart {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 8px;
-  height: 130px;
-  margin: 22px 0 28px;
-}
-
-#chart div {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  text-align: center;
-  font-size: 13px;
-}
-
-#chart i {
-  display: block;
-  min-height: 4px;
-  margin-bottom: 6px;
-  border-radius: 6px;
-  background: var(--lamp);
-  transition: height 0.3s;
-}
-
-#chart .today {
-  font-weight: 700;
+  color: var(--soft);
+  font-weight: 600;
 }
 
 ul {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   margin: 0 0 18px;
   padding: 0;
   list-style: none;
@@ -78,74 +78,138 @@ ul {
 
 li {
   padding: 14px;
-  border-radius: 14px;
   background: var(--card);
 }
 
-li p {
+.line {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0 0 10px;
-  font-weight: 600;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-bottom: 12px;
+}
+
+.line b {
+  font-size: 19px;
   overflow-wrap: anywhere;
+}
+
+.line span {
+  flex: 1;
+  color: var(--soft);
+  font-size: 16px;
+}
+
+@media (max-width: 480px) {
+  .line b {
+    flex: 1;
+  }
+  .line span {
+    flex: 1 0 100%;
+    order: 1;
+  }
+}
+
+button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .days {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
 }
 
 .days button {
-  padding: 9px 0;
-  border: 0;
-  border-radius: 9px;
-  background: #ffffff14;
-  color: inherit;
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
+  min-height: 46px;
+  padding: 0;
+  background: #34344a;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 4px 0 #24243a;
+}
+
+.days button:hover:enabled:not([aria-pressed="true"]) {
+  background: #44445e;
+}
+
+.days button:active:enabled {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #24243a;
+}
+
+.days button.today {
+  outline: 2px solid var(--colour);
+  outline-offset: 2px;
+}
+
+.days button.today:focus-visible {
+  outline: 3px solid #ffffff;
+}
+
+.days button:disabled {
+  background: #282838;
+  color: #8e8a9c;
+  box-shadow: none;
+  cursor: default;
 }
 
 .days button[aria-pressed="true"] {
-  background: var(--lamp);
+  background: var(--colour);
   color: #1d1608;
-  font-weight: 600;
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--colour) 65%, #000000);
 }
 
 .remove {
-  border: 0;
+  padding: 4px 0;
   background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 14px;
-  opacity: 0.6;
-  cursor: pointer;
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.remove:hover {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 form {
   display: flex;
-  gap: 10px;
+  gap: 12px;
 }
 
 input {
   flex: 1;
   min-width: 0;
   padding: 12px 14px;
-  border: 1px solid #ffffff2b;
-  border-radius: 12px;
+  border: 2px solid #44445e;
+  border-radius: 0;
   background: var(--card);
   color: inherit;
   font: inherit;
 }
 
 form button {
-  border: 0;
-  border-radius: 12px;
-  padding: 0 24px;
-  background: var(--lamp);
+  padding: 0 26px;
+  background: var(--colour);
   color: #1d1608;
-  font: 600 17px "Segoe UI", system-ui, sans-serif;
-  cursor: pointer;
+  font-weight: 700;
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--colour) 65%, #000000);
+}
+
+form button:hover {
+  filter: brightness(1.08);
+}
+
+form button:active {
+  transform: translateY(3px);
+  box-shadow: none;
 }

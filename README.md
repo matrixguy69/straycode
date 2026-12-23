@@ -2,9 +2,9 @@
   <img src=".github/images/banner.svg" alt="Straycode: a small orange street cat sits on the name, on a roof at night" width="100%">
 </p>
 
-<h3 align="center">The free AI with a street cat, that also builds things.</h3>
+<h3 align="center">Open it and you are playing. Change it, and it's yours.</h3>
 
-<p align="center">Ask it anything, or say what to build. It writes the code, opens the result and checks it, with free models.</p>
+<p align="center">Small games and pages for people who can't code. Free, on your PC, no account.</p>
 
 <p align="center">
   <a href="https://github.com/matrixguy69/straycode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/matrixguy69/straycode?style=flat-square&color=f2a65a&labelColor=1d1f31&label=release"></a>
@@ -22,45 +22,56 @@
 </p>
 
 <p align="center">
-  <img src=".github/images/built.png" alt="Straycode: every chat on the left, the finished work with its picture in the middle, and the page of a cat cafe on the right" width="100%">
+  <img src=".github/images/street.png" alt="The first screen: a pixel street at night with an arcade for games, a shop for pages, and your own house whose windows light up with what you made" width="100%">
   <br>
-  <sub>The real app. A scripted test model wrote this page, so the picture is the same every time; what free models make varies.</sub>
+  <sub>Your street. Everything you make lights a window in your house.</sub>
 </p>
 
-## Why this one
+## How it works
 
 <table>
-<tr><td width="30%"><b>Just talk to it</b></td><td>Homework, ideas, a text to fix. No folder needed, and such a chat can't reach a single file. It works on files only when you ask for that.</td></tr>
-<tr><td><b>It looks at its own work</b></td><td>The app opens the page it made and looks for errors, buttons that do nothing and a layout too wide for a phone. What is wrong goes back to the agent before it may say "ready".</td></tr>
-<tr><td><b>Point at it</b></td><td>Click a part of the page in the preview and say what should change. Every version is one click away.</td></tr>
-<tr><td><b>You see what it builds</b></td><td>The page appears beside the chat and follows every change, also as on a phone. Servers the agent starts show up there too.</td></tr>
-<tr><td><b>Free from the first minute</b></td><td>Start without an account and without a key (18 or older), connect your own account at about sixty services, or stay offline with <a href="https://ollama.com">Ollama</a>.</td></tr>
-<tr><td><b>It does not stop at "busy"</b></td><td>When a free model can't answer, Free Auto lets another one go on in the same conversation. It never moves you to a paid model by itself.</td></tr>
-<tr><td><b>You choose how much it does alone</b></td><td>Edit automatically, Auto, Ask before edits, or Plan first. Switch while it works. One click undoes a whole run.</td></tr>
-<tr><td><b>Done means your check passes</b></td><td>Give it one command, such as your tests. If it fails, the agent goes back to work.</td></tr>
-<tr><td><b>Several things at once</b></td><td>Up to three tasks, two chats side by side. A second task in the same project works in its own copy, and you decide what comes in.</td></tr>
-<tr><td><b>It knows your tools</b></td><td>70 connectors (MCP), skills, a memory for each project, a real terminal and Git.</td></tr>
-<tr><td><b>Small and quick</b></td><td>Rust and Tauri. The installer has under 4 MB and needs no administrator rights.</td></tr>
-<tr><td><b>There is a cat</b></td><td>It sits on the message box and tells you when something is done. You may pet it.</td></tr>
+<tr><td width="30%"><b>1. Play</b></td><td>Walk into the arcade and play. No account, no key, no internet, nothing to set up.</td></tr>
+<tr><td><b>2. Turn the knobs</b></td><td>Speed, colours, who you are, how high you jump. The game changes while it runs. This needs no AI at all, so it works for everybody, at any age, on any PC.</td></tr>
+<tr><td><b>3. Say what you want</b></td><td>"A snake game where the snake is a cat." The cat builds it in front of you, opens it and checks it before it says "ready".</td></tr>
+<tr><td><b>4. Show a friend</b></td><td>Save it as one file that opens on any PC, film a short clip, or follow four steps to a link that works on phones.</td></tr>
 </table>
 
 <p align="center">
-  <img src=".github/images/home.png" alt="The first screen: one box to write in, below a pixel street at night" width="49%">
-  <img src=".github/images/starters.png" alt="Starters: Snake, a pet cat, a school quiz, a page about you, a chat bot and a habit tracker" width="49%">
+  <img src=".github/images/play.png" alt="A game in the middle, knobs for speed, colours and the hero beside it, and other games as cartridges on a shelf below" width="100%">
+  <br>
+  <sub>A game, its knobs, and the shelf with the next ones.</sub>
 </p>
+
+<p align="center">
+  <img src=".github/images/ready.png" alt="Your game is ready: the cat is happy, and there is one button, Play" width="49%">
+  <img src=".github/images/send.png" alt="Send to a friend: a file, a short clip, or a page for phones" width="49%">
+</p>
+
+<sub>All pictures show the real app. In the picture of the finished game a scripted test model wrote the game, so that the picture is the same every time. What free models make varies.</sub>
+
+## Good to know before you start
+
+- **Playing and turning knobs is for everybody.** Making something new by asking needs an AI, and the app asks you once how the cat should think.
+- **The free online AIs are for people aged 18 or older.** That is the rule of the companies behind them.
+- **AI on your own PC has no such rule**, but needs a strong PC. With 8 GB of memory and no graphics card it is too slow or too small to make whole games. The app tells you what yours can do.
+- **Free models make mistakes.** After two repairs that did not help, the cat stops and offers the last version that worked.
+
+## You can code?
+
+Settings, "I can code", brings out the rest: every file, a real terminal, Git, a side panel with changes to review, Plan and Auto modes, tasks side by side in their own copies, 70 connectors (MCP), skills, about sixty model services with your own account, [Ollama](https://ollama.com), and one command of yours that has to pass before anything counts as done.
 
 ## Get it
 
 1. Download [**Straycode-setup.exe**](https://github.com/matrixguy69/straycode/releases/latest/download/Straycode-setup.exe).
 2. Windows says it does not know the publisher, because the installer is **not signed yet**. Compare the file with `SHA256SUMS.txt` on the [release page](https://github.com/matrixguy69/straycode/releases/latest) first if you want to be sure.
-3. Write what you want, or play a starter and change it by talking.
+3. Play something, or say what you want to make.
 
 > [!NOTE]
 > This is an early version, built and tested on Windows 11. Most of its tests use stand-in models, and free models make mistakes. Keep a backup of projects that matter.
 
-## Who sees your code
+## Who sees what you write
 
-| Where the model runs | What you need | Who sees your code |
+| Where the AI runs | What you need | Who sees it |
 |---|---|---|
 | On your PC, with Ollama | Enough memory for the model | Nobody else |
 | Free models at Kilo | No account, no key, 18 or older | The companies behind the models, which may learn from it |

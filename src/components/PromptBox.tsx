@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderPlus,
   ImagePlus,
+  LoaderCircle,
   MessageCircle,
   MousePointer2,
   Plug,
@@ -18,14 +19,20 @@ import {
 } from "lucide-react";
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { type AgentMode, api, type ModelRecord, type Run, type Task, toAppError } from "../lib/api";
+import { current } from "../lib/conversation";
 import { doubt } from "../lib/doubt";
+import { PICTURES, useDropping } from "../lib/dropping";
+import { nextIdeas } from "../lib/nextIdeas";
 import { baseName } from "../lib/paths";
 import { isThanks } from "../lib/pets";
 import { pointText } from "../lib/point";
@@ -34,7 +41,6 @@ import {
   checkOllama,
   chooseWay,
   draftModel,
-  dropDraft,
   focusComposer,
   notify,
   openChats,
@@ -43,10 +49,9 @@ import {
   openServices,
   pickModel,
   pickProject,
-  saveDraft,
   startProject,
 } from "../state/actions";
-import { isActive, sayToRun, startRun, stopRun } from "../state/agent";
+import { isActive, sendDraft, stopRun } from "../state/agent";
 import { AUTO, findModel, useModels } from "../state/models";
 import { emptyDraft, hasFolder, MOST_RUNS, projectBusy, set, useApp } from "../state/store";
 import { ContextMeter } from "./ContextMeter";
@@ -56,7 +61,7 @@ import { Menu, type MenuItem } from "./Menu";
 import { ModelPicker } from "./ModelPicker";
 import { PictureRow, readPicture } from "./Pictures";
 import { useSuggest } from "./Suggest";
-import { IconButton, linkStyle } from "./ui";
+import { IconButton, Keys, linkStyle } from "./ui";
 
 export const modes: { id: AgentMode; label: string; detail: string }[] = [
   {
@@ -84,8 +89,8 @@ function PlacePicker() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
   const chats = !!project?.chats;
-  const icon = { size: 15, strokeWidth: 1.75, className: "shrink-0 text-muted" };
-  const check = <Check size={15} className="shrink-0" />;
+  const icon = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const check = <Check size={16} strokeWidth={1.75} className="shrink-0" />;
   const Icon = chats ? MessageCircle : Folder;
   return (
     <>
@@ -99,11 +104,11 @@ function PlacePicker() {
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.left, y: box.top - 8 });
         }}
-        className="flex h-7 max-w-44 min-w-0 items-center gap-1.5 rounded-md px-2 text-muted transition-colors hover:bg-hover hover:text-text"
+        className="flex h-8 max-w-44 min-w-0 items-center gap-2 rounded-md px-2 text-muted answers hover:text-text"
       >
-        <Icon size={14} strokeWidth={1.75} className="shrink-0" />
+        <Icon size={16} strokeWidth={1.75} className="shrink-0" />
         <span className="truncate">{chats ? "No folder" : project?.name}</span>
-        <ChevronDown size={12} className="shrink-0" />
+        <ChevronDown size={16} strokeWidth={1.75} className="shrink-0" />
       </button>
       {at && (
         <Menu
@@ -162,11 +167,11 @@ function ModePicker() {
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.left, y: box.top - 8 });
         }}
-        className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-text"
+        className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-muted answers hover:text-text"
       >
-        <ShieldCheck size={14} strokeWidth={1.75} />
+        <ShieldCheck size={16} strokeWidth={1.75} />
         <span className="@max-[520px]:sr-only">{modes.find((m) => m.id === mode)?.label}</span>
-        <ChevronDown size={12} />
+        <ChevronDown size={16} strokeWidth={1.75} />
       </button>
       {at && (
         <Menu
@@ -181,9 +186,9 @@ function ModePicker() {
             detail: m.detail,
             icon:
               m.id === mode ? (
-                <Check size={15} className="shrink-0" />
+                <Check size={16} strokeWidth={1.75} className="shrink-0" />
               ) : (
-                <span className="w-[15px] shrink-0" />
+                <span className="w-4 shrink-0" />
               ),
             run: () => chooseWay(m.id),
           }))}
@@ -207,9 +212,13 @@ function AddMenu({ items }: { items: MenuItem[] }) {
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.left, y: box.top - 8 });
         }}
-        className="mr-0.5 aria-expanded:bg-hover aria-expanded:text-text"
+        className="aria-expanded:bg-hover aria-expanded:text-text"
       >
-        <Plus size={16} className={`transition-transform ${at ? "rotate-45" : ""}`} />
+        <Plus
+          size={16}
+          strokeWidth={1.75}
+          className={`transition-transform ${at ? "rotate-45" : ""}`}
+        />
       </IconButton>
       {at && <Menu label="Add" {...at} up width={290} close={close} items={items} />}
     </>
@@ -218,25 +227,25 @@ function AddMenu({ items }: { items: MenuItem[] }) {
 
 function Attached({ files }: { files: string[] }) {
   return (
-    <ul aria-label="Attached files" className="flex flex-wrap gap-1.5 px-3 pt-3">
+    <ul aria-label="Attached files" className="flex flex-wrap gap-2 px-3 pt-3">
       {files.map((path) => (
-        <li key={path} className="flex h-7 max-w-60 items-center rounded-md border border-rule">
+        <li key={path} className="flex h-8 max-w-60 items-center rounded-md border border-rule">
           <button
             type="button"
             data-tip={path}
             onClick={() => openFile(path)}
-            className="flex h-full min-w-0 items-center gap-1.5 rounded-md pl-2"
+            className="flex h-full min-w-0 items-center gap-2 rounded-md px-2 answers"
           >
-            <FileIcon name={path} size={13} />
+            <FileIcon name={path} size={16} />
             <span className="truncate">{baseName(path)}</span>
           </button>
           <button
             type="button"
             aria-label={`Remove ${baseName(path)}`}
             onClick={() => changeDraft("new", { files: files.filter((f) => f !== path) })}
-            className="grid h-full w-7 shrink-0 place-items-center rounded-md text-muted hover:text-text"
+            className="mr-1 grid size-6 shrink-0 place-items-center rounded-sm text-muted answers hover:text-text"
           >
-            <X size={12} />
+            <X size={16} strokeWidth={1.75} />
           </button>
         </li>
       ))}
@@ -257,9 +266,23 @@ function NoModel({ model, usable }: { model: string | null; usable: boolean }) {
     return (
       <p role="status" className="flex flex-wrap gap-x-3 px-2 text-sm text-muted">
         <span>{model} can't answer: Ollama isn't running on this PC.</span>
-        <button type="button" className={link} disabled={checking} onClick={() => checkOllama()}>
-          {checking ? "Checking…" : "Check again"}
+        <button
+          type="button"
+          className={link}
+          aria-busy={checking || undefined}
+          disabled={checking}
+          onClick={() => checkOllama()}
+        >
+          Check again
         </button>
+        {checking && (
+          <LoaderCircle
+            size={16}
+            strokeWidth={1.75}
+            className="animate-spin self-center"
+            aria-hidden="true"
+          />
+        )}
       </p>
     );
   }
@@ -289,7 +312,7 @@ function Doubt({ model, text }: { model: string | null; text: string }) {
   const why = model && model !== AUTO && text.trim() ? doubt(model, text, records) : null;
   if (!why) return null;
   return (
-    <p role="status" className="fade-in px-1 pt-2.5 text-muted">
+    <p role="status" className="fade-in px-1 pt-2 text-muted">
       {why}
     </p>
   );
@@ -305,8 +328,52 @@ function useEarlier(task?: Task): string[] {
   return [...new Set(all)];
 }
 
+/** Lies over the message box while files are dragged over it. */
+function DropSheet({ over }: { over: boolean | null }) {
+  // On its way out it keeps its words.
+  const [last, setLast] = useState(true);
+  if (over !== null && over !== last) setLast(over);
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute -inset-px z-10 grid place-items-center rounded-lg border-2 border-dashed bg-box p-2 text-center font-medium transition-opacity ${last ? "border-track text-text" : "border-edge text-muted"} ${over === null ? "opacity-0 duration-80" : "duration-120"}`}
+    >
+      <span className="flex items-center gap-2">
+        {last && <ImagePlus size={16} strokeWidth={1.75} className="shrink-0 text-track" />}
+        {last ? "Drop pictures to add" : "Only pictures can be dropped here"}
+      </span>
+    </div>
+  );
+}
+
+const DOUBLE_CLICK = 400;
+/** The two signs of the one button lie on each other, and one of them shows. */
+const sign = (shown: boolean) =>
+  `col-start-1 row-start-1 transition-[opacity,scale] duration-120 ${shown ? "" : "scale-80 opacity-0"}`;
+
+interface PromptBoxProps {
+  task?: Task;
+  run?: Run;
+  below?: ReactNode;
+  /** Only the text, a picture and one button. Always so without "I can code". */
+  slim?: boolean;
+  /** The words on the button of the slim box. */
+  word?: string;
+  /** What stands in the empty slim box. */
+  placeholder?: string;
+}
+
 /** Where everything is said to the agent: a new task, or the next message. */
-export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?: ReactNode }) {
+export function PromptBox({
+  task,
+  run,
+  below,
+  slim: wanted = false,
+  word = "Make it",
+  placeholder,
+}: PromptBoxProps) {
+  const coder = useApp((s) => s.settings.coder);
+  const slim = wanted || !coder;
   // Half-written text is kept, also when another task is opened meanwhile.
   const key = task ? `reply-${task.id}` : "new";
   const draft = useApp((s) => s.drafts[key]) ?? emptyDraft;
@@ -318,6 +385,11 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
   const folder = useApp(hasFolder);
   const earlier = useEarlier(task);
   const [stopping, setStopping] = useState(false);
+  const sending = useRef(false);
+  // The second half of a double click on Send must not stop what it started.
+  const [justSent, setJustSent] = useState(
+    () => !!run && isActive(run) && Date.now() - run.started < DOUBLE_CLICK,
+  );
   const [at, setAt] = useState<number | null>(null);
   const back = useRef(-1);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -332,7 +404,18 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
   const copied = !active && !busy && taken && !planning && !task?.copy;
   const usable = !!findModel(models, model)?.usable;
   const points = draft.points ?? [];
-  const ready = text.trim().length > 0 && (active || (usable && !busy));
+  // Without "I can code" nobody chooses a model: sending asks for a way in, if there is none.
+  const ready = text.trim().length > 0 && (active || ((usable || !coder) && !busy));
+  const stops = active && !ready;
+  useEffect(() => {
+    if (!stops || !justSent) return;
+    const timer = setTimeout(() => setJustSent(false), DOUBLE_CLICK);
+    return () => clearTimeout(timer);
+  }, [stops, justSent]);
+  // The first idea for what could come next waits in the empty box; Tab takes it.
+  const steps = useApp((s) => (task ? s.histories[task.id]?.steps : undefined));
+  const idea = useMemo(() => (steps ? nextIdeas(run, current(steps))[0] : undefined), [run, steps]);
+  const tabHint = useId();
 
   const write = useCallback(
     (value: string, cursor = value.length) => {
@@ -353,37 +436,34 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
     },
     [write, text, task, draft.files, key],
   );
-  const suggest = useSuggest({ text, at, task, run, insert });
+  const suggest = useSuggest({ text, at: slim ? null : at, task, run, insert });
 
   const send = async () => {
-    if (!ready) return;
+    // Pressed twice, it is still sent once.
+    if (!ready || sending.current) return;
+    sending.current = true;
+    setJustSent(true);
+    try {
+      await deliver();
+    } finally {
+      sending.current = false;
+    }
+  };
+  const deliver = async () => {
     back.current = -1;
     // The pet is glad about kind words. Nothing is sent anywhere for that.
     if (isThanks(text)) set({ petCheer: Date.now() });
-    const pictures = draft.pictures ?? [];
-    const whole = [text.trim(), ...points.map(pointText)].join(points.length ? "\n\n" : "");
-    if (!task) {
-      if (points.length) changeDraft("new", { request: whole, points: [] });
-      const id = await saveDraft("new");
-      if (id !== undefined) await startRun(id, null, undefined, pictures);
-      return;
-    }
-    if (active && pictures.length) {
-      notify(
-        "Pictures can be sent once the agent has stopped working. They stay in the box.",
-        "info",
-      );
-      return;
-    }
-    const ok = active
-      ? await sayToRun(task.id, whole)
-      : await startRun(task.id, whole, undefined, pictures);
-    if (ok) dropDraft(key);
+    await sendDraft(key);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || suggest.onKeyDown(e)) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Tab" && idea && !text && !e.shiftKey && !e.altKey && !mod) {
+      e.preventDefault();
+      write(idea);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && (sendKey === "enter" || mod)) {
       e.preventDefault();
       void send();
@@ -398,6 +478,10 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
     e.preventDefault();
     back.current = next;
     write(earlier[next] ?? "");
+  };
+  const stop = async () => {
+    setStopping(true);
+    if (!(await stopRun(run?.task ?? 0))) setStopping(false);
   };
   const look = () => setAt(box.current?.selectionStart ?? null);
   const picker = useRef<HTMLInputElement>(null);
@@ -416,6 +500,102 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
     }
     if (added.length) changeDraft(key, { pictures: [...new Set([...have, ...added])] });
   };
+  const onStop = (e: MouseEvent) => {
+    if (!stops) return;
+    // While this runs the button may turn into Send, which must not send.
+    e.preventDefault();
+    void stop();
+  };
+  const dropping = useDropping((files) => void addPictures(files));
+
+  const chooser = (
+    <input
+      ref={picker}
+      type="file"
+      accept={PICTURES.join()}
+      multiple
+      hidden
+      onChange={(e) => {
+        void addPictures([...(e.target.files ?? [])]);
+        e.target.value = "";
+      }}
+    />
+  );
+  const area = (
+    <div
+      className={
+        slim
+          ? "relative min-w-0 flex-1 @max-[440px]:order-first @max-[440px]:basis-full"
+          : "relative"
+      }
+    >
+      <textarea
+        ref={box}
+        data-composer=""
+        aria-describedby={idea && !text ? tabHint : undefined}
+        aria-label={
+          slim
+            ? task
+              ? "What should change?"
+              : "What do you want to make?"
+            : task
+              ? "Message the agent"
+              : "Describe the task"
+        }
+        rows={slim || task ? 1 : 3}
+        maxLength={50_000}
+        value={text}
+        placeholder={
+          active
+            ? "Add something while it works"
+            : idea
+              ? idea
+              : slim
+                ? (placeholder ?? (task ? "Say what should change" : "Say what you want to make"))
+                : !folder
+                  ? task
+                    ? "Answer, or ask something else"
+                    : "Ask anything, or say what you want to make"
+                  : task
+                    ? "Ask for a change or a next step. @ names a file, / shows commands"
+                    : `Ask for a change, a fix or an explanation in ${project}. @ names a file`
+        }
+        onChange={(e) => {
+          changeDraft(key, { request: e.target.value });
+          setAt(e.target.selectionStart);
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+          if (!files.length) return;
+          e.preventDefault();
+          void addPictures(files);
+        }}
+        onKeyUp={look}
+        onClick={look}
+        onBlur={() => setAt(null)}
+        className={`peer field-sizing-content block w-full resize-none bg-transparent text-md select-text placeholder:text-muted focus-visible:outline-none ${idea && !text ? "pr-16" : slim ? "pr-2" : "pr-4"} ${
+          slim
+            ? // Four lines, then it scrolls.
+              "max-h-24 py-1.5 pl-2 @max-[440px]:pt-3 @max-[440px]:pl-4"
+            : `max-h-[40vh] pt-3 pb-2 pl-4 ${task ? "" : "min-h-[72px]"}`
+        }`}
+      />
+      {idea && !text && (
+        <>
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute ${slim ? "top-1.5 @max-[440px]:top-3" : "top-3"} right-4 opacity-0 transition-opacity duration-120 peer-focus:opacity-100`}
+          >
+            <Keys keys="Tab" />
+          </span>
+          <span id={tabHint} className="sr-only">
+            Tab puts this idea in the box: {idea}
+          </span>
+        </>
+      )}
+    </div>
+  );
 
   return (
     // Its menus open over the cat, which walks along its upper edge.
@@ -426,32 +606,24 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
           e.preventDefault();
           void send();
         }}
-        onDragOver={(e) => {
-          if ([...e.dataTransfer.items].some((i) => i.type.startsWith("image/")))
-            e.preventDefault();
-        }}
-        onDrop={(e) => {
-          const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
-          if (!files.length) return;
-          e.preventDefault();
-          void addPictures(files);
-        }}
-        className="composer relative rounded-lg border border-edge/60 bg-box transition-colors focus-within:border-edge"
+        {...dropping.props}
+        className="composer relative rounded-lg border border-rule bg-box transition-colors duration-120 focus-within:border-edge"
       >
+        <DropSheet over={dropping.over} />
         {suggest.list}
         {!task && draft.files.length > 0 && <Attached files={draft.files} />}
         {points.length > 0 && (
-          <ul aria-label="Pointed at" className="flex flex-wrap gap-1.5 px-3 pt-3">
+          <ul aria-label="Pointed at" className="flex flex-wrap gap-2 px-3 pt-3">
             {points.map((p) => (
               <li
                 key={p.way}
-                className="fade-in flex h-7 max-w-72 items-center rounded-md bg-track/15 text-sm"
+                className="fade-in flex h-8 max-w-72 items-center rounded-md bg-track/15 text-sm"
               >
                 <span
                   data-tip={pointText(p)}
-                  className="flex min-w-0 items-center gap-1.5 pl-2.5 text-track"
+                  className="flex min-w-0 items-center gap-2 px-2 text-track"
                 >
-                  <MousePointer2 size={12} strokeWidth={2} className="shrink-0" />
+                  <MousePointer2 size={16} strokeWidth={1.75} className="shrink-0" />
                   <span className="truncate">
                     {p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}
                     {p.text && ` "${p.text}"`}
@@ -461,9 +633,9 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
                   type="button"
                   aria-label="Remove what was pointed at"
                   onClick={() => changeDraft(key, { points: points.filter((x) => x !== p) })}
-                  className="grid h-full w-7 shrink-0 place-items-center text-muted hover:text-text"
+                  className="mr-1 grid size-6 shrink-0 place-items-center rounded-sm text-muted answers hover:text-text"
                 >
-                  <X size={12} />
+                  <X size={16} strokeWidth={1.75} />
                 </button>
               </li>
             ))}
@@ -475,146 +647,147 @@ export function PromptBox({ task, run, below }: { task?: Task; run?: Run; below?
             changeDraft(key, { pictures: (draft.pictures ?? []).filter((p) => p !== n) })
           }
         />
-        <textarea
-          ref={box}
-          data-composer=""
-          aria-label={task ? "Message the agent" : "Describe the task"}
-          rows={task ? 1 : 3}
-          maxLength={50_000}
-          value={text}
-          placeholder={
-            active
-              ? "Add something while it works"
-              : !folder
-                ? task
-                  ? "Answer, or ask something else"
-                  : "Ask anything, or say what you want to make"
-                : task
-                  ? "Ask for a change or a next step. @ names a file, / shows commands"
-                  : `Ask for a change, a fix or an explanation in ${project}. @ names a file`
-          }
-          onChange={(e) => {
-            changeDraft(key, { request: e.target.value });
-            setAt(e.target.selectionStart);
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-            if (!files.length) return;
-            e.preventDefault();
-            void addPictures(files);
-          }}
-          onKeyUp={look}
-          onClick={look}
-          onBlur={() => setAt(null)}
-          className={`field-sizing-content block max-h-[40vh] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-md select-text placeholder:text-muted focus-visible:outline-none ${task ? "" : "min-h-[72px]"}`}
-        />
-        <div className="flex h-11 items-center gap-0.5 px-2">
-          <AddMenu
-            items={[
-              {
-                id: "file",
-                disabled: !folder,
-                label: "File from this project",
-                icon: <FileText size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
-                keys: "@",
-                run: () => set({ palette: { attach: key } }),
-              },
-              {
-                id: "picture",
-                label: "Picture",
-                detail: "You can also paste or drop it",
-                icon: <ImagePlus size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
-                run: () => picker.current?.click(),
-              },
-              {
-                id: "command",
-                label: "Command",
-                detail: "Your own and the app's",
-                icon: <SquareSlash size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
-                keys: "/",
-                // A command stands alone, so half-written text would be lost.
-                disabled: !!text,
-                run: () => {
-                  focusComposer();
-                  write("/");
-                },
-              },
-              {
-                id: "connectors",
-                label: "Web search and connectors",
-                detail: "Search, library docs, GitHub and more",
-                icon: <Plug size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
-                separated: true,
-                run: () => set({ view: "settings", settingsPage: "connectors" }),
-              },
-            ]}
-          />
-          <input
-            ref={picker}
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            multiple
-            hidden
-            onChange={(e) => {
-              void addPictures([...(e.target.files ?? [])]);
-              e.target.value = "";
-            }}
-          />
-          {!task && <PlacePicker />}
-          {folder && <ModePicker />}
-          <span className="min-w-0 flex-1" />
-          {task && run && <ContextMeter task={task} run={run} />}
-          <ModelPicker
-            value={model}
-            onPick={(name) => pickModel(task ? String(task.id) : "new", name)}
-          />
-          {active && !ready ? (
-            <button
-              type="button"
-              aria-label="Stop"
-              data-tip="Stop"
-              data-keys="Esc"
-              disabled={stopping}
-              onClick={async () => {
-                setStopping(true);
-                if (!(await stopRun(run?.task ?? 0))) setStopping(false);
-              }}
-              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-md bg-text text-stage hover:opacity-85 focus-visible:outline-offset-2 disabled:opacity-40"
+        {slim ? (
+          <div className="flex flex-wrap items-end gap-1 p-2 @max-[440px]:p-0">
+            <IconButton
+              label="Add a picture"
+              className="@max-[440px]:mb-2 @max-[440px]:ml-2"
+              onClick={() => picker.current?.click()}
             >
-              <Square size={11} fill="currentColor" />
-            </button>
-          ) : (
+              <Plus size={16} strokeWidth={1.75} />
+            </IconButton>
+            {chooser}
+            {area}
+            <span className="hidden flex-1 @max-[440px]:block" />
             <button
-              type="submit"
-              aria-label="Send"
+              type={stops ? "button" : "submit"}
               data-tip={
-                busy
-                  ? `${MOST_RUNS} tasks are running already`
-                  : usable || !text.trim()
-                    ? "Send"
-                    : "Choose a model first"
+                busy && text.trim() ? `The cat is busy with ${MOST_RUNS} things already` : undefined
               }
-              data-keys={sendKey === "enter" ? "Enter" : "Mod+Enter"}
-              disabled={!ready}
-              className="ml-1.5 grid size-8 shrink-0 place-items-center rounded-md bg-lamp text-on-lamp transition-[filter,transform] hover:brightness-105 focus-visible:outline-offset-2 active:scale-95 disabled:bg-raised disabled:text-muted"
+              data-keys={stops ? "Esc" : undefined}
+              aria-busy={stopping || undefined}
+              disabled={stops ? stopping || justSent : !ready}
+              onClick={onStop}
+              className={`grid h-8 shrink-0 place-items-center rounded-md px-3 font-medium whitespace-nowrap focus-visible:outline-offset-2 @max-[440px]:mr-2 @max-[440px]:mb-2 ${
+                ready
+                  ? "lamp"
+                  : stops
+                    ? `bg-fill text-text hover:bg-fill-hover active:scale-[0.97] ${stopping ? "opacity-40" : ""}`
+                    : "bg-fill text-muted"
+              }`}
             >
-              <ArrowUp size={17} strokeWidth={2.25} />
+              {/* Both lie on each other, so the width stays. */}
+              <span aria-hidden={stops} className={sign(!stops)}>
+                {active ? "Say it" : word}
+              </span>
+              <span aria-hidden={!stops} className={`flex items-center gap-2 ${sign(stops)}`}>
+                <Square size={16} strokeWidth={1.75} fill="currentColor" /> Stop
+              </span>
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <>
+            {area}
+            <div className="flex h-12 items-center gap-0.5 px-2">
+              <AddMenu
+                items={[
+                  {
+                    id: "file",
+                    disabled: !folder,
+                    label: "File from this project",
+                    icon: <FileText size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
+                    keys: "@",
+                    run: () => set({ palette: { attach: key } }),
+                  },
+                  {
+                    id: "picture",
+                    label: "Picture",
+                    detail: "You can also paste or drop it",
+                    icon: (
+                      <ImagePlus size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
+                    ),
+                    run: () => picker.current?.click(),
+                  },
+                  {
+                    id: "command",
+                    label: "Command",
+                    detail: "Your own and the app's",
+                    icon: (
+                      <SquareSlash size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
+                    ),
+                    keys: "/",
+                    // A command stands alone, so half-written text would be lost.
+                    disabled: !!text,
+                    run: () => {
+                      focusComposer();
+                      write("/");
+                    },
+                  },
+                  {
+                    id: "connectors",
+                    label: "Web search and connectors",
+                    detail: "Search, library docs, GitHub and more",
+                    icon: <Plug size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
+                    separated: true,
+                    run: () => set({ view: "settings", settingsPage: "connectors" }),
+                  },
+                ]}
+              />
+              {chooser}
+              {!task && <PlacePicker />}
+              {folder && <ModePicker />}
+              <span className="min-w-0 flex-1" />
+              {task && run && <ContextMeter task={task} run={run} />}
+              <ModelPicker
+                value={model}
+                onPick={(name) => pickModel(task ? String(task.id) : "new", name)}
+              />
+              <button
+                type={stops ? "button" : "submit"}
+                aria-label={stops ? "Stop" : "Send"}
+                data-tip={
+                  stops
+                    ? "Stop"
+                    : busy
+                      ? `${MOST_RUNS} tasks are running already`
+                      : usable || !text.trim()
+                        ? "Send"
+                        : "Choose a model first"
+                }
+                data-keys={stops ? "Esc" : sendKey === "enter" ? "Enter" : "Mod+Enter"}
+                aria-busy={stopping || undefined}
+                disabled={stops ? stopping || justSent : !ready}
+                onClick={onStop}
+                className={`ml-1.5 grid size-8 shrink-0 place-items-center rounded-md focus-visible:outline-offset-2 ${
+                  ready
+                    ? "lamp"
+                    : stops
+                      ? `bg-fill text-text hover:bg-fill-hover active:scale-95 ${stopping ? "opacity-40" : ""}`
+                      : "bg-fill text-muted"
+                }`}
+              >
+                <ArrowUp size={20} strokeWidth={1.75} className={sign(!stops)} />
+                <Square size={16} strokeWidth={1.75} fill="currentColor" className={sign(stops)} />
+              </button>
+            </div>
+          </>
+        )}
       </form>
-      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-        {folder && <Environment />}
-        <NoModel model={model} usable={usable} />
-      </div>
-      {copied && !!text.trim() && (
-        <p role="status" className="fade-in px-1 pt-2.5 text-muted">
-          Another task is working in this project, so this one gets its own copy. You decide later
-          what comes into the project.
-        </p>
+      {!slim && (
+        <>
+          <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+            {folder && <Environment />}
+            <NoModel model={model} usable={usable} />
+          </div>
+          {copied && !!text.trim() && (
+            <p role="status" className="fade-in px-1 pt-2 text-muted">
+              Another task is working in this project, so this one gets its own copy. You decide
+              later what comes into the project.
+            </p>
+          )}
+          {!active && usable && <Doubt model={model} text={text} />}
+        </>
       )}
-      {!active && usable && <Doubt model={model} text={text} />}
       {below}
     </div>
   );

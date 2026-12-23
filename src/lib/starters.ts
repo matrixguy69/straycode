@@ -8,48 +8,105 @@ export interface Starter {
   ideas: string[];
 }
 
+/** The best first: these are what people see when they open the app. */
 export const STARTERS: Starter[] = [
+  {
+    id: "rooftop-cat",
+    title: "Rooftop cat",
+    about: "Jump from roof to roof",
+    group: "Games",
+    ideas: [
+      "Add levels: a beach, a snowy town",
+      "Show a table of the best runs",
+      "Let two players race with two keys",
+    ],
+  },
+  {
+    id: "night-drive",
+    title: "Night drive",
+    about: "Dodge cars, catch stars",
+    group: "Games",
+    ideas: [
+      "Add a boss truck after 500 points",
+      "Add ramps to jump over cars",
+      "Let me unlock new cars with stars",
+    ],
+  },
+  {
+    id: "taco-shop",
+    title: "Taco shop",
+    about: "Serve guests, earn money",
+    group: "Games",
+    ideas: [
+      "Add a grumpy guest who wants everything",
+      "Let me hire a helper",
+      "Let me decorate the shop",
+    ],
+  },
   {
     id: "snake",
     title: "Snake",
-    about: "The classic. Make it faster, stranger or in space.",
+    about: "Eat, grow, don't crash",
     group: "Games",
-    ideas: ["Put it in space, with stars and planets", "Let it go through the walls", "Add sound"],
+    ideas: [
+      "Add a second snake for a friend",
+      "Show a table of the best scores",
+      "Make levels with walls to go around",
+    ],
   },
   {
     id: "pet-cat",
     title: "Pet cat",
-    about: "It gets hungry when you forget it.",
+    about: "Feed it, play with it",
     group: "Games",
-    ideas: ["Give it a hat", "Add a mouse it can catch", "Make it a black cat"],
+    ideas: ["Give it a friend to play with", "Let me buy furniture with hearts", "Teach it tricks"],
+  },
+  {
+    id: "flag-quiz",
+    title: "Flag quiz",
+    about: "Do you know all 24?",
+    group: "School",
+    ideas: ["Add twenty more flags", "Ask for capitals too", "Let two players take turns"],
   },
   {
     id: "school-quiz",
     title: "School quiz",
-    about: "Your notes ask you questions",
+    about: "Quiz yourself on anything",
     group: "School",
-    ideas: ["Add a timer", "Let me type the answer", "Ask the wrong ones again"],
+    ideas: [
+      "Make questions from my notes",
+      "Show how I get better every day",
+      "Let me play against a friend",
+    ],
   },
   {
     id: "about-me",
     title: "About me",
     about: "A page of your own",
     group: "Pages",
-    ideas: ["Ask me five questions and write my page", "Make it dark", "Add a photo wall"],
-  },
-  {
-    id: "chat-bot",
-    title: "Chat bot",
-    about: "Try it here, then put it in Discord",
-    group: "Bots",
-    ideas: ["Add a command for quotes", "Let it play rock, paper, scissors", "Give it a name"],
+    ideas: [
+      "Ask me five questions and write my page",
+      "Add a photo wall",
+      "Add a guess-the-fact game about me",
+    ],
   },
   {
     id: "habit-tracker",
     title: "Habit tracker",
-    about: "See your week",
+    about: "Tick a day, grow a plant",
     group: "Pages",
-    ideas: ["Show my streak", "Add a view of the month", "Let a cat be proud of me"],
+    ideas: [
+      "Show the whole month",
+      "Give me a badge for ten days in a row",
+      "Let me choose a picture for each habit",
+    ],
+  },
+  {
+    id: "chat-bot",
+    title: "Chat bot",
+    about: "For your Discord",
+    group: "Bots",
+    ideas: ["Add a command for quotes", "Let it play rock, paper, scissors", "Give it a name"],
   },
 ];
 

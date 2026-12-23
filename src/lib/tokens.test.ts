@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 const dir = "src/components";
-const sources = readdirSync(dir).map((f) => [f, readFileSync(`${dir}/${f}`, "utf8")] as const);
+const sources = readdirSync(dir, { recursive: true })
+  .map(String)
+  .filter((f) => /\.tsx?$/.test(f))
+  .map((f) => [f, readFileSync(`${dir}/${f}`, "utf8")] as const);
 const css = readFileSync("src/styles.css", "utf8");
 
 test("components use design tokens, not one-off values", () => {
@@ -11,6 +14,20 @@ test("components use design tokens, not one-off values", () => {
     expect(text.match(/\b(text|rounded)-\[[^\]]*\]/g), `${file}: one-off size`).toBeNull();
   }
 });
+
+/** `share` of one colour over another. */
+const blend = (over: string, under: string, share: number) =>
+  `#${[1, 3, 5]
+    .map((i) => {
+      const [a, b] = [over, under].map((c) => Number.parseInt(c.slice(i, i + 2), 16)) as [
+        number,
+        number,
+      ];
+      return Math.round(a * share + b * (1 - share))
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
 
 /** WCAG contrast ratio between two hex colours. */
 function contrast(a: string, b: string) {
@@ -34,9 +51,17 @@ test.each(["dark", "light"])("text is readable in the %s theme", (theme) => {
       `${text} on ${behind} (${theme})`,
     ).toBeGreaterThanOrEqual(least);
 
-  for (const behind of ["stage", "wing", "raised", "hover"]) {
+  for (const behind of ["stage", "wing", "raised"]) {
     check("text", behind);
     check("muted", behind);
+    // Under the mouse the ground takes on a little of the text's colour.
+    const share = Number(css.match(/--wash: color-mix\(in srgb, var\(--text\) (\d+)%/)![1]) / 100;
+    const under = blend(token("text"), token(behind), share);
+    expect(contrast(token("text"), under), `text on a hovered ${behind}`).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    // It is seen: a row that only changes a little looks dead.
+    expect(contrast(under, token(behind)), `hover on ${behind}`).toBeGreaterThanOrEqual(1.1);
   }
   for (const syntax of ["keyword", "string", "number", "comment", "function", "type", "property"]) {
     check(`syn-${syntax}`, "wing");

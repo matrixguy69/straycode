@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* Anything that can be pressed and has no ground of its own. */
+@utility answers {
+  &:hover:not(:disabled) {
+    background-color: var(--wash);
+  }
+  &:active:not(:disabled) {
+    background-color: var(--press);
+  }
+}
+
 /* Pixel letters, only for the names of pages. SIL Open Font License, see
    src/assets/fonts/LICENSE-jersey.txt. */
 @font-face {
@@ -22,9 +32,7 @@
   --stage: #14141c;
   --wing: #0e0e15;
   --raised: #262633;
-  --hover: #1c1c27;
   --box: #1f1f2a;
-  --rule: #262632;
   --fill: #2c2c3a;
   --fill-hover: #383849;
   --edge: #4e4e63;
@@ -79,9 +87,7 @@
   --stage: #fdfcfa;
   --wing: #f5f3ef;
   --raised: #ebe8e2;
-  --hover: #f0ede8;
   --box: #ffffff;
-  --rule: #e4e0d9;
   --fill: #e9e5de;
   --fill-hover: #ddd8cf;
   --edge: #b5afa4;
@@ -115,9 +121,7 @@
   --stage: #1a1a1a;
   --wing: #141414;
   --raised: #262626;
-  --hover: #212121;
   --box: #262626;
-  --rule: #2a2a2a;
   --fill: #303030;
   --fill-hover: #3a3a3a;
   --edge: #4d4d4d;
@@ -153,9 +157,7 @@
   --stage: #0f1420;
   --wing: #0b0f19;
   --raised: #1b2334;
-  --hover: #151c2b;
   --box: #182030;
-  --rule: #1f2839;
   --fill: #232d41;
   --fill-hover: #2b3750;
   --edge: #3d4c68;
@@ -188,9 +190,7 @@
   --stage: #1c1714;
   --wing: #16120f;
   --raised: #2b231e;
-  --hover: #231c18;
   --box: #29211c;
-  --rule: #30271f;
   --fill: #362c25;
   --fill-hover: #41352c;
   --edge: #5c4c40;
@@ -223,9 +223,7 @@
   --stage: #121a16;
   --wing: #0e1511;
   --raised: #1d2923;
-  --hover: #17211c;
   --box: #1b2620;
-  --rule: #202c25;
   --fill: #25332b;
   --fill-hover: #2d3e34;
   --edge: #435c4d;
@@ -258,9 +256,7 @@
   --stage: #1a1520;
   --wing: #141019;
   --raised: #282031;
-  --hover: #211a29;
   --box: #261e2f;
-  --rule: #2b2334;
   --fill: #31273c;
   --fill-hover: #3b2f48;
   --edge: #594a68;
@@ -293,9 +289,7 @@
   --stage: #000000;
   --wing: #000000;
   --raised: #1c1c1c;
-  --hover: #161616;
   --box: #0b0b0b;
-  --rule: #6a6a6a;
   --fill: #282828;
   --fill-hover: #353535;
   --edge: #9a9a9a;
@@ -328,9 +322,7 @@
   --stage: #fbf8f1;
   --wing: #f3eee3;
   --raised: #ebe4d6;
-  --hover: #efe9dd;
   --box: #fffdf8;
-  --rule: #e2dacb;
   --fill: #e8e0d0;
   --fill-hover: #ded4c1;
   --edge: #b0a58e;
@@ -363,9 +355,7 @@
   --stage: #f6fbf8;
   --wing: #edf5f0;
   --raised: #e2ede6;
-  --hover: #e8f1eb;
   --box: #ffffff;
-  --rule: #d6e4db;
   --fill: #dde9e1;
   --fill-hover: #d0e0d5;
   --edge: #a1b6a8;
@@ -398,9 +388,7 @@
   --stage: #f7f9fd;
   --wing: #eef2fa;
   --raised: #e3eaf6;
-  --hover: #e9eef8;
   --box: #ffffff;
-  --rule: #d9e1ef;
   --fill: #dfe6f3;
   --fill-hover: #d2dcee;
   --edge: #a3b1ca;
@@ -454,6 +442,15 @@
   --track: light-dark(#b3302b, #f59a93);
   --switch: light-dark(#b3302b, #c24b45);
 }
+/* Lines and hovers are a little of the text's own colour, so they show on every
+   ground of every theme: a menu has an edge, and a row under the mouse always
+   gets lighter in the dark and darker in the light. */
+:root {
+  --line: color-mix(in srgb, var(--text) 11%, transparent);
+  --wash: color-mix(in srgb, var(--text) 7%, transparent);
+  --press: color-mix(in srgb, var(--text) 13%, transparent);
+  --lamp-edge: color-mix(in oklab, var(--lamp) 62%, #3a1c00);
+}
 :root {
   --code-font: "JetBrains Mono Variable", Consolas, monospace;
 }
@@ -464,14 +461,74 @@
   --code-font: Consolas, monospace;
 }
 
+/* Jersey 10 is drawn on a grid of 56 / 3 squares to the size of the letters
+   (measured), so it is sharp at 18.67, 37.33 and 56, where one square is 1, 2
+   or 3 pixels of the screen, and blurred at 20, 30 or 50. At other scales of
+   Windows other sizes are sharp: always the nearest one. */
+:root {
+  --letter-small: calc(56px / 3);
+  --letter: calc(2 * 56px / 3);
+  --letter-big: 56px;
+}
+@media (resolution > 1.24dppx) and (resolution < 1.26dppx) {
+  :root {
+    --letter-small: calc(1 * 56px / 3 / 1.25);
+    --letter: calc(2 * 56px / 3 / 1.25);
+    --letter-big: calc(4 * 56px / 3 / 1.25);
+  }
+}
+@media (resolution > 1.49dppx) and (resolution < 1.51dppx) {
+  :root {
+    --letter-small: calc(2 * 56px / 3 / 1.5);
+    --letter: calc(3 * 56px / 3 / 1.5);
+    --letter-big: calc(4 * 56px / 3 / 1.5);
+  }
+}
+@media (resolution > 1.74dppx) and (resolution < 1.76dppx) {
+  :root {
+    --letter-small: calc(2 * 56px / 3 / 1.75);
+    --letter: calc(3 * 56px / 3 / 1.75);
+    --letter-big: calc(5 * 56px / 3 / 1.75);
+  }
+}
+@media (resolution > 2.24dppx) and (resolution < 2.26dppx) {
+  :root {
+    --letter-small: calc(2 * 56px / 3 / 2.25);
+    --letter: calc(4 * 56px / 3 / 2.25);
+    --letter-big: calc(6 * 56px / 3 / 2.25);
+  }
+}
+@media (resolution > 2.49dppx) and (resolution < 2.51dppx) {
+  :root {
+    --letter-small: calc(2 * 56px / 3 / 2.5);
+    --letter: calc(5 * 56px / 3 / 2.5);
+    --letter-big: calc(7 * 56px / 3 / 2.5);
+  }
+}
+@media (resolution > 2.99dppx) and (resolution < 3.01dppx) {
+  :root {
+    --letter-small: calc(3 * 56px / 3 / 3);
+    --letter: calc(6 * 56px / 3 / 3);
+    --letter-big: calc(8 * 56px / 3 / 3);
+  }
+}
+/* Windows softens letters at the sides, with coloured edges. On squares that
+   looks like dirt: the filter leaves each pixel full or empty, and the layer of
+   its own keeps the colours away where the filter is not to be had. */
+.font-pixel {
+  filter: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='a' color-interpolation-filters='sRGB'%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3C/svg%3E#a");
+  will-change: transform;
+}
+
 @theme inline {
   --color-*: initial;
   --color-stage: var(--stage);
   --color-wing: var(--wing);
   --color-raised: var(--raised);
-  --color-hover: var(--hover);
+  --color-hover: var(--wash);
+  --color-press: var(--press);
   --color-box: var(--box);
-  --color-rule: var(--rule);
+  --color-rule: var(--line);
   --color-fill: var(--fill);
   --color-fill-hover: var(--fill-hover);
   --color-edge: var(--edge);
@@ -503,9 +560,9 @@
   --font-pixel: "Jersey 10", "Segoe UI Variable Display", "Segoe UI", sans-serif;
 
   --text-*: initial;
-  --text-xs: 11px;
+  --text-xs: 12px;
   --text-xs--line-height: 16px;
-  --text-sm: 12.5px;
+  --text-sm: 13px;
   --text-sm--line-height: 18px;
   --text-base: 14px;
   --text-base--line-height: 20px;
@@ -517,18 +574,20 @@
   --text-xl--line-height: 30px;
   --text-2xl: 28px;
   --text-2xl--line-height: 36px;
-  /* For pixel letters, which are small for their size. */
-  --text-3xl: 30px;
-  --text-3xl--line-height: 32px;
-  --text-4xl: 50px;
-  --text-4xl--line-height: 50px;
+  /* For pixel letters: see --letter-* above. */
+  --text-pixel: var(--letter-small);
+  --text-pixel--line-height: 1;
+  --text-3xl: var(--letter);
+  --text-3xl--line-height: 1;
+  --text-4xl: var(--letter-big);
+  --text-4xl--line-height: 1;
 
-  --shadow-pill: 0 1px 3px #00000040, 0 0 0 1px var(--rule);
-  --ease-glide: cubic-bezier(0.3, 0.8, 0.2, 1);
+  --shadow-pill: 0 1px 3px #00000040, 0 0 0 1px var(--line);
+  --ease-glide: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --radius-*: initial;
   --radius-sm: 4px;
-  --radius-md: 7px;
+  --radius-md: 8px;
   --radius-lg: 12px;
 
   --shadow-*: initial;
@@ -559,8 +618,27 @@
     outline: 2px solid var(--track);
     outline-offset: -2px;
   }
-  button {
+  /* The mouse is answered at once, and only the way back is soft. A press is
+     quicker than anything else. */
+  button,
+  a,
+  summary,
+  [role="menuitem"] {
     cursor: default;
+    transition:
+      background-color 120ms,
+      color 120ms,
+      border-color 120ms,
+      transform 160ms var(--ease-glide),
+      scale 160ms var(--ease-glide),
+      opacity 120ms;
+    &:hover,
+    &:focus-visible {
+      transition-duration: 0s, 0s, 0s, 160ms, 160ms, 120ms;
+    }
+    &:active {
+      transition-duration: 0s, 0s, 0s, 40ms, 40ms, 0s;
+    }
   }
   /* The arrow of Windows' own list looks foreign here. */
   select {
@@ -606,7 +684,7 @@
 @keyframes float-in {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.985);
+    transform: scale(0.96);
   }
 }
 @keyframes slide-in {
@@ -633,7 +711,7 @@ dialog::backdrop {
   animation: fade-in 140ms;
 }
 .float-in {
-  animation: float-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: float-in 120ms var(--ease-glide);
 }
 /* Words of what is going on now: a soft light passes over them. */
 .shimmer {
@@ -692,12 +770,13 @@ dialog::backdrop {
 }
 /* A menu that opens upwards rises from its button. */
 .float-up {
-  animation: float-up 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: bottom;
+  animation: float-up 120ms var(--ease-glide);
 }
 @keyframes float-up {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
+    transform: scale(0.96);
   }
 }
 /* A new line of code is written, not just there. */
@@ -734,13 +813,51 @@ dialog::backdrop {
     transform: translate(var(--x), calc(var(--y) + 60px)) rotate(260deg);
   }
 }
+/* Something to press inside a text: calm, and bright with a line under it when
+   the mouse is there. The line grows from the left and leaves at once. */
 .link {
-  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1.5px no-repeat;
-  box-shadow: inset 0 -1px var(--edge);
-  transition: background-size 220ms var(--ease-glide);
-  &:hover:not(:disabled),
-  &:focus-visible {
-    background-size: 100% 1.5px;
+  color: var(--muted);
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition:
+    color 120ms,
+    background-size 0s;
+  &:is(:hover, :focus-visible):not(:disabled) {
+    color: var(--text);
+    background-size: 100% 1px;
+    transition:
+      color 0s,
+      background-size 160ms var(--ease-glide);
+  }
+  &:active:not(:disabled) {
+    opacity: 0.7;
+  }
+}
+/* The one main button of a page: a lit key. It comes up to meet the mouse and
+   goes all the way down when pressed. */
+.lamp {
+  background: var(--lamp);
+  color: var(--on-lamp);
+  box-shadow: 0 2px 0 var(--lamp-edge);
+  &:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--lamp) 82%, white);
+    transform: translateY(-1px);
+    box-shadow:
+      0 3px 0 var(--lamp-edge),
+      0 4px 20px color-mix(in srgb, var(--lamp) 32%, transparent);
+  }
+  &:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 var(--lamp-edge);
+  }
+}
+/* The tick after something was copied. */
+.pop {
+  animation: pop 150ms var(--ease-glide);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
   }
 }
 /* The pet takes a walk. */
@@ -804,7 +921,7 @@ dialog::backdrop {
 /* Off-screen rows in very large folders are not laid out. */
 .tree-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 26px;
+  contain-intrinsic-size: auto 24px;
 }
 
 .cm-editor {
@@ -838,24 +955,27 @@ dialog::backdrop {
 .find-field {
   flex: 0 1 260px;
   min-width: 80px;
-  height: 28px;
+  height: 32px;
   margin-right: 4px;
   padding: 0 10px;
   border: 1px solid var(--edge);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--stage);
   color: var(--text);
   user-select: text;
 }
 .find-button {
-  min-width: 28px;
-  height: 28px;
+  min-width: 32px;
+  height: 32px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--muted);
   &:hover {
-    background: var(--hover);
+    background: var(--wash);
     color: var(--text);
+  }
+  &:active {
+    background: var(--press);
   }
   &[aria-pressed="true"] {
     background: var(--raised);
@@ -981,7 +1101,7 @@ details[open]::details-content {
       left: anchor(left);
       width: anchor-size(width);
       height: anchor-size(height);
-      border-radius: var(--radius-md);
+      border-radius: var(--pill-radius, var(--radius-md));
       background: var(--pill, var(--raised));
       transition:
         top 260ms var(--ease-glide),
@@ -1000,7 +1120,7 @@ details[open]::details-content {
 }
 /* The thumb of a switch gives a little when it is pressed. */
 [role="switch"]:active:not(:disabled)::before {
-  width: 20px;
+  width: 24px;
 }
 [role="switch"]:checked:active:not(:disabled)::before {
   margin-left: -4px;
@@ -1042,7 +1162,7 @@ details[open]::details-content {
     background-color 180ms;
   &:hover:not(:disabled) {
     transform: translateY(-2px);
-    background-color: color-mix(in oklab, var(--hover) 45%, var(--box));
+    background-color: color-mix(in oklab, var(--text) 5%, var(--box));
   }
   &:active:not(:disabled) {
     transform: scale(0.985);

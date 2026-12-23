@@ -329,7 +329,7 @@ try {
   step("a second provider adds its free amount, and says when it is used up");
   await toServices();
   await button("Connect Cloudflare Workers AI").click();
-  await dialog.getByText("We found no age limit in its terms.", { exact: false }).waitFor();
+  await dialog.getByText("Only people aged 18 or older.", { exact: false }).waitFor();
   await dialog.getByRole("checkbox", { name: /terms/ }).check();
   await dialog.getByRole("textbox", { name: "Key" }).fill("wrong");
   await dialog.getByRole("textbox", { name: "Account ID" }).fill("too short");
@@ -382,14 +382,19 @@ try {
     },
   );
   await button("Send").click();
-  await page.getByText(/Free Auto chose other at OpenRouter/).waitFor();
-  await page.getByText(/Free Auto chose other at OpenRouter/).click();
-  await page.getByText(/This looks like finding a mistake/).waitFor();
   await button("Allow").click();
-  await page.getByText(/Free Auto chose scripted:1b at Ollama/).waitFor();
-  await page.getByText(/Free Auto chose scripted:1b at Ollama/).click();
-  await page.getByText(/can't go on: its free amount is used up/).waitFor();
   await page.getByText("Here on this PC, all is well.").last().waitFor();
+  // Why it was this model is told to those who ask.
+  await page.getByRole("button", { name: "About this answer" }).last().click();
+  await page
+    .getByText(/Free Auto chose scripted:1b at Ollama/)
+    .first()
+    .waitFor();
+  await page
+    .getByText(/can't go on: its free amount is used up/)
+    .first()
+    .waitFor();
+  await page.keyboard.press("Escape");
   await page.getByText("Used up").first().waitFor();
   await shot(page, "services-12-switched");
   assert.equal(onDisk(), "let a = 3;\n");

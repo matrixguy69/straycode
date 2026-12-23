@@ -133,17 +133,31 @@ impl Drop for Preview {
 }
 
 fn allowed(shared: &Shared, path: &str) -> bool {
+    let closed = shared.closed.read().unwrap_or_else(|e| e.into_inner());
+    may_show(&closed, path)
+}
+
+/// What a page written by a model may have: nothing secret, nothing closed.
+pub(crate) fn may_show(closed: &Closed, path: &str) -> bool {
     let hidden = path
         .split('/')
         .any(|part| part.eq_ignore_ascii_case(".git"));
-    let closed = shared.closed.read().unwrap_or_else(|e| e.into_inner());
     !hidden && !is_secret(path) && !closed.covers(path)
 }
 
-/// `%20` and the like. `None` if it is not a plain path.
-fn decoded(path: &str) -> Option<String> {
+/// The files the user closed, as the window saved its settings. For commands
+/// that write or give away something: the core does not ask the window then.
+pub fn closed_in(settings: Option<&str>) -> Vec<String> {
+    settings
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .and_then(|all| serde_json::from_value(all.get("closed")?.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// Text in which `%20` and the like stand for bytes.
+pub fn unpercent(text: &str) -> Option<String> {
     let mut out = Vec::new();
-    let mut bytes = path.bytes();
+    let mut bytes = text.bytes();
     while let Some(b) = bytes.next() {
         if b != b'%' {
             out.push(b);
@@ -152,12 +166,17 @@ fn decoded(path: &str) -> Option<String> {
         let two = [bytes.next()?, bytes.next()?];
         out.push(u8::from_str_radix(std::str::from_utf8(&two).ok()?, 16).ok()?);
     }
-    let text = String::from_utf8(out).ok()?;
+    String::from_utf8(out).ok()
+}
+
+/// The path an address means. `None` if it is not a plain path.
+pub(crate) fn decoded(path: &str) -> Option<String> {
+    let text = unpercent(path)?;
     let plain = !text.contains(['\\', ':', '\0']) && !text.chars().any(char::is_control);
     plain.then_some(text)
 }
 
-fn kind(path: &str) -> &'static str {
+pub(crate) fn kind(path: &str) -> &'static str {
     let ending = Path::new(path)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -195,27 +214,38 @@ fn kind(path: &str) -> &'static str {
 
 const GONE: &str = "<!doctype html><meta charset=utf-8><title>Not found</title><style>body{font:16px system-ui;margin:3rem;color:#777}</style>This page is not in the project.";
 
-/// The file for a path, and its name in the project.
-fn find(shared: &Shared, path: &str) -> Option<(String, Vec<u8>)> {
+/// The file for a path, and its name in the project. `None` for whatever is
+/// missing, too large or not to be shown.
+pub(crate) fn read(
+    project: &Project,
+    closed: &Closed,
+    path: &str,
+    most: u64,
+) -> Option<(String, Vec<u8>)> {
     let mut path = path.trim_matches('/').to_string();
-    if path.is_empty() || shared.project.resolve(&path).ok()?.is_dir() {
+    if path.is_empty() || project.resolve(&path).ok()?.is_dir() {
         path = format!("{path}/index.html").trim_start_matches('/').into();
     }
-    if !allowed(shared, &path) {
+    if !may_show(closed, &path) {
         return None;
     }
-    let real = shared.project.resolve(&path).ok()?;
+    let real = project.resolve(&path).ok()?;
     // A link may lead to a file with another name.
-    let inside = real.strip_prefix(shared.project.root()).ok()?;
-    if !allowed(shared, &inside.to_string_lossy().replace('\\', "/")) {
+    let inside = real.strip_prefix(project.root()).ok()?;
+    if !may_show(closed, &inside.to_string_lossy().replace('\\', "/")) {
         return None;
     }
     let meta = std::fs::metadata(&*real).ok()?;
-    if !meta.is_file() || meta.len() > MOST_BYTES {
+    if !meta.is_file() || meta.len() > most {
         return None;
     }
     let bytes = std::fs::read(&*real).ok()?;
     Some((path, bytes))
+}
+
+fn find(shared: &Shared, path: &str) -> Option<(String, Vec<u8>)> {
+    let closed = shared.closed.read().unwrap_or_else(|e| e.into_inner());
+    read(&shared.project, &closed, path, MOST_BYTES)
 }
 
 fn serve(shared: &Shared, stream: &TcpStream) -> Result<()> {
@@ -375,6 +405,15 @@ mod tests {
         assert!(p.address(".env").is_err() && p.address("private.html").is_err());
         assert!(ask(p.port, &host, "POST /").0.starts_with("HTTP/1.1 405"));
         assert_eq!(ask(p.port, &host, "HEAD /").1, "");
+    }
+
+    #[test]
+    fn the_closed_files_come_from_the_saved_settings() {
+        let saved = r#"{"zoom":1,"closed":["*.txt","private/"]}"#;
+        assert_eq!(closed_in(Some(saved)), ["*.txt", "private/"]);
+        for none in [None, Some("no json"), Some("{}"), Some(r#"{"closed":[1]}"#)] {
+            assert!(closed_in(none).is_empty());
+        }
     }
 
     #[test]

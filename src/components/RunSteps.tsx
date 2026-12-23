@@ -1,4 +1,5 @@
 import {
+  ArrowDown,
   Bookmark,
   BookOpen,
   Brain,
@@ -7,7 +8,6 @@ import {
   Circle,
   CircleAlert,
   CircleCheck,
-  Copy as CopyIcon,
   Ellipsis,
   Eye,
   FileDiff as FileDiffIcon,
@@ -17,6 +17,7 @@ import {
   FolderPlus,
   GitFork,
   Globe,
+  Info,
   ListTodo,
   type LucideIcon,
   Pencil,
@@ -25,7 +26,6 @@ import {
   Redo2,
   Search,
   Share2,
-  Shuffle,
   SquareTerminal,
   Undo2,
   X,
@@ -42,10 +42,14 @@ import {
 } from "react";
 import { api, type Live, type Run, type Step, type ToolBody, toAppError } from "../lib/api";
 import { type Fact, facts, ideas, takeApart } from "../lib/finish";
+import { halfway } from "../lib/halfway";
 import { readPaths } from "../lib/journey";
+import { nextIdeas } from "../lib/nextIdeas";
 import { baseName } from "../lib/paths";
+import { plainAnswer, plainFacts, plainSteps } from "../lib/playSteps";
 import { lessMotion, useSmoothText } from "../lib/smooth";
 import { sources } from "../lib/sources";
+import { useSteady } from "../lib/steady";
 import { count, duration, short } from "../lib/time";
 import {
   changeDraft,
@@ -59,7 +63,6 @@ import {
 } from "../state/actions";
 import {
   answerStep,
-  copyText,
   forkMessage,
   forkTask,
   isActive,
@@ -77,13 +80,15 @@ import {
   useModels,
 } from "../state/models";
 import { openPanel } from "../state/panel";
-import { get, mayStart, set, settled, useApp } from "../state/store";
+import { get, hasFolder, mayStart, set, settled, useApp } from "../state/store";
 import { Diff, linesChanged, Stat } from "./Diff";
 import { FileIcon } from "./FileIcon";
 import { Menu } from "./Menu";
 import { Shot, Thumb } from "./Pictures";
 import { Prose } from "./Prose";
-import { Button, IconButton, linkStyle, MiniCat } from "./ui";
+import { Exact, Exactly, PlainQuestion } from "./play/PlainQuestion";
+import { Trouble } from "./play/Trouble";
+import { Button, CopyButton, IconButton, linkStyle, MiniCat } from "./ui";
 
 /** Counts up while something is going on. */
 function Since({ at }: { at: number }) {
@@ -106,7 +111,7 @@ function Output({ text }: { text: string }) {
   return (
     <pre
       ref={box}
-      className="selectable max-h-[300px] overflow-auto px-3 py-2.5 font-mono text-sm leading-5 break-words whitespace-pre-wrap text-muted [font-variant-ligatures:none]"
+      className="selectable max-h-[300px] overflow-auto px-3 py-2 font-mono text-sm leading-5 break-words whitespace-pre-wrap text-muted [font-variant-ligatures:none]"
     >
       {text.trim() || "No output"}
     </pre>
@@ -146,16 +151,22 @@ function Action({
         aria-expanded={children ? shown : undefined}
         disabled={!children}
         onClick={() => setShown(!shown)}
-        className="group -mx-2 flex min-h-7 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left text-muted enabled:hover:bg-hover"
+        className="group -mx-2 flex min-h-8 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left text-muted answers"
       >
-        <Icon size={14} strokeWidth={1.75} className={`shrink-0 ${failed ? "text-danger" : ""}`} />
+        <Icon size={16} strokeWidth={1.75} className={`shrink-0 ${failed ? "text-danger" : ""}`} />
         <span className={target ? "shrink-0" : "min-w-0 truncate"}>{verb}</span>
         {target && (
-          <span className={`truncate text-text ${plain ? "" : "font-mono text-sm"}`}>{target}</span>
+          <span
+            data-tip={target.length > 50 ? target : undefined}
+            className={`truncate text-text ${plain ? "" : "font-mono text-sm"}`}
+          >
+            {target}
+          </span>
         )}
         {children && (
           <ChevronRight
-            size={13}
+            size={16}
+            strokeWidth={1.75}
             className={`shrink-0 transition-transform ${shown ? "rotate-90" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}
           />
         )}
@@ -183,7 +194,7 @@ function HelperCat({ body, helper }: { body: ToolBody; helper: NonNullable<ToolB
         aria-expanded={out ? undefined : open}
         disabled={out}
         onClick={() => setOpen(!open)}
-        className="group -mx-2 flex min-h-8 w-[calc(100%+16px)] items-center gap-2.5 rounded-md px-2 text-left text-muted enabled:hover:bg-hover"
+        className="group -mx-2 flex min-h-8 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left text-muted answers"
       >
         <span className={out ? "hops" : ""}>
           <MiniCat coat={helper.kind} />
@@ -199,13 +210,14 @@ function HelperCat({ body, helper }: { body: ToolBody; helper: NonNullable<ToolB
         {helper.looked.length > 0 && <span className="shrink-0 text-sm">{seen}</span>}
         {!out && (
           <ChevronRight
-            size={13}
+            size={16}
+            strokeWidth={1.75}
             className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
           />
         )}
       </button>
       {open && (
-        <div className="fade-in ml-[11px] border-l border-rule pl-5">
+        <div className="fade-in ml-2 border-l border-rule pl-4">
           <Prose text={report} />
           {helper.looked.length > 0 && (
             <p className="mt-1 mb-2 text-sm break-words text-muted">
@@ -262,7 +274,7 @@ function Edited({ body, task }: { body: ToolBody; task: number }) {
                 <button
                   type="button"
                   onClick={() => openFrom(task, f.path)}
-                  className="absolute top-1 right-1 z-10 h-6 rounded-sm bg-wing px-2 text-sm text-muted hover:bg-hover hover:text-text"
+                  className="absolute top-1 right-1 z-10 h-6 rounded-sm bg-fill px-2 text-sm hover:bg-fill-hover active:scale-[0.97]"
                 >
                   Open file
                 </button>
@@ -335,24 +347,21 @@ function searched(b: ToolBody): string | null {
   return isConnector(b) && /search/i.test(b.title) && typeof query === "string" ? query : null;
 }
 
-/** The pages a search came back with. Nothing is opened from here. */
+/** The pages a search came back with. Nothing is opened from here, only copied. */
 function Sources({ text }: { text: string }) {
   const found = useMemo(() => sources(text), [text]);
   if (!found.length) return null;
   return (
-    <ul aria-label="Sources" className="border-b border-rule p-1.5">
+    <ul aria-label="Sources" className="border-b border-rule py-1 pr-1 pl-3">
       {found.map((s) => (
-        <li key={s.url}>
-          <button
-            type="button"
-            data-tip="Copy the address"
-            onClick={() => copyText(s.url, "Copied the address")}
-            className="flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 text-left hover:bg-hover"
-          >
-            <Globe size={13} strokeWidth={1.75} className="shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{s.title}</span>
-            <span className="shrink-0 text-sm text-muted">{s.host}</span>
-          </button>
+        <li key={s.url} className="flex min-h-8 items-center gap-2">
+          <Globe size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <span data-tip={s.url} className="min-w-0 truncate">
+            {s.title}
+          </span>
+          <span className="shrink-0 text-sm text-muted">{s.host}</span>
+          <span className="flex-1" />
+          <CopyButton text={s.url} label="Copy the address" small />
         </li>
       ))}
     </ul>
@@ -410,15 +419,16 @@ function look(b: ToolBody): { icon: LucideIcon; verb: string; target: string; pl
 function Question({ task, step, body }: { task: number; step: number; body: ToolBody }) {
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState("");
-  const [sent, setSent] = useState(false);
+  // Which answer is on its way.
+  const [sent, setSent] = useState<string | null>(null);
   const question = body.question ?? { why: "", always: false };
   const only = body.files?.length === 1 ? body.files[0] : undefined;
   const parts = only?.does === "edit" && !only.diff.cut ? only.diff.hunks.length : 1;
   const [chosen, setChosen] = useState(() => Array<boolean>(parts).fill(true));
   const wanted = chosen.filter(Boolean).length;
   const reply = async (answer: Parameters<typeof answerStep>[2]) => {
-    setSent(true);
-    if (!(await answerStep(task, step, answer))) setSent(false);
+    setSent(answer.answer);
+    if (!(await answerStep(task, step, answer))) setSent(null);
   };
   const [verb, target] = body.command
     ? [body.call.name === "start_program" ? "Start and keep running" : "Run", body.command]
@@ -443,9 +453,9 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
     <div
       role="group"
       aria-label="The agent asks for permission"
-      className="my-3 overflow-hidden rounded-lg border border-edge bg-box"
+      className="my-3 overflow-hidden rounded-lg border border-rule bg-box"
     >
-      <div className="flex items-baseline gap-2 px-4 pt-3 pb-2.5">
+      <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
         <span className="shrink-0 font-semibold">{verb}</span>
         {body.helper && <MiniCat coat={body.helper.kind} />}
         {body.call.name === "remember" || body.helper ? (
@@ -466,20 +476,18 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
         </div>
       ))}
       {searched(body) !== null && (
-        <p className="border-t border-rule px-4 py-2.5 text-muted">
+        <p className="border-t border-rule px-4 py-2 text-muted">
           These words go to {body.title.split(" / ")[0]}.
         </p>
       )}
       {/* A plain search has nothing more to show. Anything else that is sent is shown. */}
       {isConnector(body) && !(searched(body) !== null && Object.keys(given(body)).length === 1) && (
-        <pre className="selectable max-h-48 overflow-auto border-t border-rule bg-wing px-4 py-2.5 font-mono text-sm break-words whitespace-pre-wrap">
+        <pre className="selectable max-h-48 overflow-auto border-t border-rule bg-wing px-4 py-2 font-mono text-sm break-words whitespace-pre-wrap">
           {JSON.stringify(given(body), null, 2)}
         </pre>
       )}
-      {question.why && (
-        <p className="border-t border-rule px-4 py-2.5 text-muted">{question.why}</p>
-      )}
-      <div className="border-t border-rule p-2.5">
+      {question.why && <p className="border-t border-rule px-4 py-2 text-muted">{question.why}</p>}
+      <div className="border-t border-rule p-2">
         {refusing ? (
           <form
             className="flex gap-2"
@@ -496,12 +504,12 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
               value={reason}
               maxLength={2000}
               onChange={(e) => setReason(e.target.value)}
-              className="h-8 min-w-0 flex-1 rounded-md border border-edge bg-stage px-2.5 select-text placeholder:text-muted"
+              className="h-8 min-w-0 flex-1 rounded-md border border-edge bg-stage px-2 select-text placeholder:text-muted"
             />
             <Button kind="quiet" onClick={() => setRefusing(false)}>
               Back
             </Button>
-            <Button type="submit" disabled={sent}>
+            <Button type="submit" busy={sent === "no"} disabled={!!sent}>
               Deny
             </Button>
           </form>
@@ -509,7 +517,8 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
           <div className="flex flex-wrap items-center gap-2">
             <Button
               kind="primary"
-              disabled={sent || wanted === 0}
+              busy={sent === "yes" || sent === "parts"}
+              disabled={!!sent || wanted === 0}
               onClick={() =>
                 reply(
                   wanted === parts
@@ -521,7 +530,11 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
               {wanted === parts ? "Allow" : `Allow ${wanted} of ${parts} parts`}
             </Button>
             {question.always && wanted === parts && (
-              <Button disabled={sent} onClick={() => reply({ answer: "always" })}>
+              <Button
+                busy={sent === "always"}
+                disabled={!!sent}
+                onClick={() => reply({ answer: "always" })}
+              >
                 {body.command
                   ? "Always allow this command"
                   : isConnector(body)
@@ -529,7 +542,7 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
                     : "Allow all edits in this run"}
               </Button>
             )}
-            <Button kind="quiet" disabled={sent} onClick={() => setRefusing(true)}>
+            <Button kind="quiet" disabled={!!sent} onClick={() => setRefusing(true)}>
               Deny
             </Button>
           </div>
@@ -548,7 +561,7 @@ export function Spinner() {
     return () => clearInterval(timer);
   }, []);
   return (
-    <span aria-hidden="true" className="inline-block w-3.5 shrink-0 text-center text-track">
+    <span aria-hidden="true" className="inline-block w-4 shrink-0 text-center text-track">
       {SPIN[at]}
     </span>
   );
@@ -558,7 +571,7 @@ const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢
 export function Plan({ steps, done, active }: { steps: string[]; done: number; active?: boolean }) {
   return (
     <div className="my-2">
-      <p className="flex min-h-7 items-center gap-2 font-medium">
+      <p className="flex min-h-8 items-center gap-2 font-medium">
         Plan
         {done > 0 && (
           <span className="font-normal text-muted">
@@ -570,17 +583,22 @@ export function Plan({ steps, done, active }: { steps: string[]; done: number; a
         {steps.map((step, i) => (
           <li key={step} className="flex items-start gap-2">
             {i < done ? (
-              <CheckIcon size={14} className="mt-[3px] shrink-0 text-added" aria-label="Done" />
+              <CheckIcon
+                size={16}
+                strokeWidth={1.75}
+                className="mt-0.5 shrink-0 text-added"
+                aria-label="Done"
+              />
             ) : i === done && active ? (
-              <span className="mt-px flex w-3.5 shrink-0 justify-center">
+              <span className="flex w-4 shrink-0 justify-center">
                 <Spinner />
                 <span className="sr-only">Now: </span>
               </span>
             ) : (
               <Circle
-                size={14}
+                size={16}
                 strokeWidth={1.75}
-                className="mt-[3px] shrink-0 text-edge"
+                className="mt-0.5 shrink-0 text-edge"
                 aria-hidden="true"
               />
             )}
@@ -628,22 +646,32 @@ function NowWith({ model }: { model: string }) {
   );
 }
 
-/** Which model Free Auto took. Why, and which ones could not go on, is behind it. */
-function Chosen({ steps }: { steps: Step[] }) {
+const choicesOf = (steps: Step[]) =>
+  steps.flatMap(({ body }) => (body.kind === "chosen" ? [body] : []));
+
+/** Which model Free Auto took, in one sentence. Null when it did not choose. */
+function useChosen(steps: Step[]): string | null {
   const services = useApp((s) => s.services);
-  const all = steps.flatMap(({ body }) => (body.kind === "chosen" ? [body] : []));
+  const all = choicesOf(steps);
   const now = all.at(-1);
   if (!now) return null;
   const others = all.length - 1;
+  return `Free Auto chose ${shortName(now.model, services)} at ${placeOf(now.model, services)}${
+    others ? `, after ${count(others, "other")} could not answer` : ""
+  }`;
+}
+
+/** That sentence, why it was this model, and which ones could not go on. */
+function Chosen({ steps }: { steps: Step[] }) {
+  const services = useApp((s) => s.services);
+  const words = useChosen(steps);
+  const all = choicesOf(steps);
+  if (!words) return null;
   const rules = all.filter((c) => c.why.includes("under your rules")).length;
   return (
-    <Action
-      icon={Shuffle}
-      verb={`Free Auto chose ${shortName(now.model, services)} at ${placeOf(now.model, services)}${
-        others ? `, after ${count(others, "other")} could not answer` : ""
-      }`}
-    >
-      <ul className="mt-1 mb-2 ml-[5px] grid gap-1.5 border-l border-rule pl-4 text-sm text-muted">
+    <div className="my-2 ml-2 border-l border-rule pl-4 text-sm text-muted">
+      <p>{words}</p>
+      <ul className="mt-1 grid gap-1">
         {all.map((c, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list only grows
           <li key={i} className="break-words">
@@ -660,12 +688,13 @@ function Chosen({ steps }: { steps: Step[] }) {
           </li>
         )}
       </ul>
-    </Action>
+    </div>
   );
 }
 
 /** What the model thinks while it thinks: folded, and always at its newest line. */
-function Thoughts({ live, words, since, task }: ThoughtsProps) {
+function Thoughts({ live, words, since, task, steps }: ThoughtsProps) {
+  const chosen = useChosen(steps);
   const [asked, setAsked] = useState(false);
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -685,46 +714,53 @@ function Thoughts({ live, words, since, task }: ThoughtsProps) {
   }, [live.thinking, open]);
   return (
     <>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={some ? open : undefined}
-          disabled={!some}
-          onClick={() => setOpen(!open)}
-          className="-mx-2 flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-muted enabled:hover:bg-hover"
-        >
-          <Spinner />
-          <span className="shimmer">{words}</span>
-          <span className="text-sm tabular-nums">
-            <Since at={since} />
-          </span>
-          {some && (
-            <ChevronRight size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
-          )}
-        </button>
-        {long && (
+      <div className="flex min-h-8 items-center gap-2">
+        {/* The tip is not on the button: one that is disabled never gets the mouse. */}
+        <span data-tip={chosen ?? undefined} className="-ml-2">
           <button
             type="button"
-            disabled={asked}
+            aria-expanded={some ? open : undefined}
+            disabled={!some}
+            onClick={() => setOpen(!open)}
+            className="flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-muted answers"
+          >
+            <Spinner />
+            <span className="shimmer">{words}</span>
+            <span className="text-sm tabular-nums">
+              <Since at={since} />
+            </span>
+            {some && (
+              <ChevronRight
+                size={16}
+                strokeWidth={1.75}
+                className={`transition-transform ${open ? "rotate-90" : ""}`}
+              />
+            )}
+          </button>
+        </span>
+        {long && (
+          <Button
+            busy={asked}
             data-tip="Ends the thinking and asks for the answer"
             onClick={() => {
               setAsked(true);
               api.hurryRun(task).catch(() => setAsked(false));
             }}
-            className="fade-in h-6 rounded-md border border-rule px-2 text-sm text-muted transition-colors enabled:hover:border-edge enabled:hover:text-text disabled:opacity-60"
+            className="fade-in"
           >
-            {asked ? "Asking for the answer" : "Answer now"}
-          </button>
+            Answer now
+          </Button>
         )}
       </div>
       {some && open && (
         <div
           ref={box}
-          className="mt-1 mb-2 ml-[5px] max-h-44 overflow-y-auto border-l border-rule pl-4 text-sm break-words whitespace-pre-wrap text-muted"
+          className="mt-1 mb-2 ml-2 max-h-44 overflow-y-auto border-l border-rule pl-4 text-sm break-words whitespace-pre-wrap text-muted"
         >
           {live.thinking.trim()}
         </div>
       )}
+      {some && open && chosen && <Chosen steps={steps} />}
     </>
   );
 }
@@ -732,13 +768,14 @@ function Thoughts({ live, words, since, task }: ThoughtsProps) {
 interface ThoughtsProps {
   live: Live;
   words: string;
+  steps: Step[];
   /** When the run began: how long all of it takes is what people want to know. */
   since: number;
   task: number;
 }
 
 /** What is happening this second, in words, with a mark that moves and a timer. */
-function Now({ live, run, plan, task }: NowProps) {
+function Now({ live, run, steps, plan, task }: NowProps) {
   const { model } = run;
   const text = useSmoothText(live.text);
   const services = useApp((s) => s.services);
@@ -750,16 +787,19 @@ function Now({ live, run, plan, task }: NowProps) {
   }[live.phase];
   const step =
     plan && plan.done < plan.steps.length ? `, step ${plan.done + 1} of ${plan.steps.length}` : "";
+  // A pause is told at once, and so is what comes after it.
+  const pause = live.waits_until ? 0 : undefined;
+  const steady = useSteady(`${words}${step}`, pause, pause);
   return (
     <div>
-      {text && <Prose text={text} />}
+      {text && <Prose text={halfway(text)} />}
       {live.waits_until ? (
-        <p className="flex min-h-7 items-center gap-2 text-muted">
+        <p className="flex min-h-8 items-center gap-2 text-muted">
           <Spinner />
           <Pause until={live.waits_until} reason={live.wait_reason} />
         </p>
       ) : (
-        <Thoughts live={live} words={`${words}${step}`} since={run.started} task={task} />
+        <Thoughts live={live} words={steady} since={run.started} task={task} steps={steps} />
       )}
     </div>
   );
@@ -767,6 +807,7 @@ function Now({ live, run, plan, task }: NowProps) {
 interface NowProps {
   live: Live;
   run: Run;
+  steps: Step[];
   plan: { steps: string[]; done: number } | null;
   task: number;
 }
@@ -811,14 +852,20 @@ function Ending({
     ? ""
     : "opacity-0 transition-opacity group-focus-within/end:opacity-100 group-hover/end:opacity-100";
   const written = run.tokens_written ?? 0;
+  const took = (run.ended ?? run.started) - run.started;
+  const showFacts = useApp((s) => s.settings.runFacts);
+  // A quick answer needs no clock below it. A long one says how long it took.
+  const timed = showFacts && took >= 10_000 && (!folded || !newest);
+  const chosen = useChosen(steps);
   const numbers = [
-    `Took ${duration((run.ended ?? run.started) - run.started)}`,
+    `Took ${duration(took)}`,
     ...(run.tokens_read === null ? [] : [`${short(run.tokens_read + written)} tokens`]),
     ...(run.write_ms && written
       ? [`${(written / (run.write_ms / 1000)).toFixed(1)} tokens per second`]
       : []),
   ];
-  const showFacts = useApp((s) => s.settings.runFacts);
+  const about = [...(showFacts ? [numbers.join(", ")] : []), ...(chosen ? [chosen] : [])];
+  const [told, setTold] = useState(false);
   const looked = steps.findLast((s) => s.body.kind === "tool" && s.body.looked)?.body;
   const seen = looked?.kind === "tool" ? looked.looked : undefined;
   const changed = useApp((s) => s.tasks.find((t) => t.id === task)?.changed);
@@ -838,7 +885,7 @@ function Ending({
           <h2 className="font-semibold">{endings[run.state]}</h2>
           {run.note && <p className="selectable mt-0.5 text-muted">{run.note}</p>}
           {newest && (
-            <div className="mt-2.5 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {/no longer accepts your key|doesn't accept the key/.test(run.note ?? "") &&
                 run.model.includes("::") && (
                   <Button
@@ -865,7 +912,7 @@ function Ending({
               )}
               {offersAuto(run) && canAuto && (
                 <Button
-                  kind="primary"
+                  kind={needsTraining(run, router) && router ? "plain" : "primary"}
                   disabled={!idle}
                   onClick={async () => {
                     await pickModel(String(task), AUTO);
@@ -883,8 +930,8 @@ function Ending({
         </div>
       )}
       {run.state === "done" && run.mode === "plan" && newest && (
-        <div className="my-3 rounded-lg border border-edge bg-box p-3">
-          <p className="mb-2.5 px-1">
+        <div className="my-3 rounded-lg border border-rule bg-box p-3">
+          <p className="mb-2">
             This is only a plan. Nothing was changed. Carry it out, or write what should be
             different.
           </p>
@@ -920,7 +967,7 @@ function Ending({
               <Shot
                 name={seen.picture}
                 label={`Picture of ${seen.title || seen.page}`}
-                className="h-full transition-transform duration-300 group-hover/shot:scale-[1.03]"
+                className="h-full transition-transform duration-200 group-hover/shot:scale-[1.03]"
               />
             </button>
           )}
@@ -934,23 +981,23 @@ function Ending({
           </div>
         </section>
       )}
-      <div className="group/end flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+      <div className="group/end flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
         {run.state === "done" && <h2 className="sr-only">Done</h2>}
         {check.result === "passed" && (
           <span className="flex items-center gap-1.5">
-            <CircleCheck size={13} className="text-added" />
+            <CircleCheck size={16} strokeWidth={1.75} className="text-added" />
             {check.command} passed
           </span>
         )}
         {check.result === "failed" && (
           <span className="flex items-center gap-1.5 text-danger">
-            <CircleAlert size={13} />
+            <CircleAlert size={16} strokeWidth={1.75} />
             {check.command} failed
           </span>
         )}
         {check.result === "not_run" && !seen && (
           <span className="flex items-center gap-1.5">
-            <CircleAlert size={13} />
+            <CircleAlert size={16} strokeWidth={1.75} />
             Not tested
           </span>
         )}
@@ -959,23 +1006,30 @@ function Ending({
             type="button"
             aria-expanded={listed}
             onClick={() => setListed(!listed)}
-            className="-mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 hover:bg-hover hover:text-text"
+            className="-mx-2 flex h-8 items-center gap-2 rounded-md px-2 answers hover:text-text"
           >
             {paths.length === 1 ? baseName(paths[0] ?? "") : count(paths.length, "file")} changed
             <Stat files={diffs} />
             <ChevronRight
-              size={12}
+              size={16}
+              strokeWidth={1.75}
               className={`transition-transform ${listed ? "rotate-90" : ""}`}
             />
           </button>
         )}
-        {showFacts && run.ended && (!folded || !newest) && run.ended - run.started > 100 && (
-          <span data-tip={numbers.join(", ")} className={calm}>
-            {duration(run.ended - run.started)}
-            <span className="sr-only">, {numbers.slice(1).join(", ")}</span>
-          </span>
-        )}
-        <div className={`ml-auto flex items-center gap-1 ${calm}`}>
+        {timed && <span className={calm}>{duration(took)}</span>}
+        <div className={`ml-auto flex flex-wrap items-center justify-end gap-1 ${calm}`}>
+          {about.length > 0 && (
+            <IconButton
+              label="About this answer"
+              data-tip={about.join(". ")}
+              aria-expanded={told}
+              onClick={() => setTold(!told)}
+              className="aria-expanded:bg-hover aria-expanded:text-text"
+            >
+              <Info size={16} strokeWidth={1.75} />
+            </IconButton>
+          )}
           <IconButton
             label="More"
             aria-haspopup="menu"
@@ -984,7 +1038,7 @@ function Ending({
               setMenu(menu ? null : { x: box.right - 240, y: box.bottom + 4 });
             }}
           >
-            <Ellipsis size={14} strokeWidth={1.75} />
+            <Ellipsis size={16} strokeWidth={1.75} />
           </IconButton>
           {menu && (
             <Menu
@@ -996,7 +1050,7 @@ function Ending({
                 {
                   id: "fork",
                   label: "Go on from here in a new task",
-                  icon: <GitFork size={14} strokeWidth={1.75} className="shrink-0 text-muted" />,
+                  icon: <GitFork size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
                   disabled: last === undefined,
                   run: () => forkTask(task, (last ?? 0) + 1),
                 },
@@ -1005,7 +1059,7 @@ function Ending({
                       {
                         id: "replay",
                         label: "Replay the changes",
-                        icon: <Play size={14} strokeWidth={1.75} className="shrink-0 text-muted" />,
+                        icon: <Play size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
                         run: () => set({ replay: task }),
                       },
                     ]
@@ -1016,7 +1070,7 @@ function Ending({
                         id: "share",
                         label: "Share as a picture",
                         icon: (
-                          <Share2 size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
+                          <Share2 size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
                         ),
                         run: () =>
                           set({
@@ -1041,27 +1095,27 @@ function Ending({
               type="button"
               disabled={!still}
               onClick={() => undoRun(task, run.id, false)}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2 enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-40"
+              className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap answers hover:text-text active:scale-[0.97] disabled:opacity-40"
             >
-              <Undo2 size={13} /> Undo changes
+              <Undo2 size={16} strokeWidth={1.75} /> Undo changes
             </button>
           )}
           {newest && paths.some((p) => /\.(html?|css|m?js)$/i.test(p)) && (
             <button
               type="button"
               onClick={() => openPanel("live")}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-hover hover:text-text"
+              className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap answers hover:text-text active:scale-[0.97]"
             >
-              <Globe size={13} /> Preview
+              <Globe size={16} strokeWidth={1.75} /> Preview
             </button>
           )}
           {can && newest && (
             <button
               type="button"
               onClick={() => openPanel("changes", task)}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-hover hover:text-text"
+              className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap answers hover:text-text active:scale-[0.97]"
             >
-              <FileDiffIcon size={13} /> Review
+              <FileDiffIcon size={16} strokeWidth={1.75} /> Review
             </button>
           )}
           {undone && (
@@ -1069,27 +1123,39 @@ function Ending({
               type="button"
               disabled={!still}
               onClick={() => undoRun(task, run.id, true)}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2 enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-40"
+              className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap answers hover:text-text active:scale-[0.97] disabled:opacity-40"
             >
-              <Redo2 size={13} /> Redo changes
+              <Redo2 size={16} strokeWidth={1.75} /> Redo changes
             </button>
           )}
         </div>
       </div>
+      {told && about.length > 0 && (
+        <div className="fade-in">
+          {showFacts && (
+            <p className="my-2 ml-2 border-l border-rule pl-4 text-sm text-muted">
+              {numbers.join(", ")}
+            </p>
+          )}
+          <Chosen steps={steps} />
+        </div>
+      )}
       {listed && (
         <ul aria-label="Changed files" className="mt-1 rounded-md border border-rule">
           {paths.map((path) => (
             <li
               key={path}
-              className="flex h-9 items-center gap-3 border-b border-rule pr-1 pl-3 last:border-0"
+              className="flex h-8 items-center gap-3 border-b border-rule pr-1 pl-3 last:border-0"
             >
-              <FileIcon name={path} size={14} />
-              <span className="min-w-0 flex-1 truncate">{path}</span>
+              <FileIcon name={path} size={16} />
+              <span data-tip={path} className="min-w-0 flex-1 truncate">
+                {path}
+              </span>
               <Stat files={diffs.filter((f) => f.path === path)} />
               <button
                 type="button"
                 onClick={() => openFrom(task, path)}
-                className="h-7 rounded-md px-2 text-sm text-muted hover:bg-hover hover:text-text"
+                className="h-6 rounded-sm px-2 text-sm text-muted answers hover:text-text"
               >
                 Open
               </button>
@@ -1098,7 +1164,7 @@ function Ending({
                   type="button"
                   disabled={!still}
                   onClick={() => undoRun(task, run.id, false, path)}
-                  className="h-7 rounded-md px-2 text-sm text-muted enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-40"
+                  className="h-6 rounded-sm px-2 text-sm text-muted answers hover:text-text disabled:opacity-40"
                 >
                   Undo
                 </button>
@@ -1113,14 +1179,9 @@ function Ending({
 
 /** Appears when the mouse or the keyboard is near. */
 const Copy = ({ text, className = "" }: { text: string; className?: string }) => (
-  <IconButton
-    label="Copy"
-    onClick={() => copyText(text)}
-    className={`size-6! opacity-0 group-hover/said:opacity-100 focus-visible:opacity-100 ${className}`}
-  >
-    <CopyIcon size={13} strokeWidth={1.75} />
-  </IconButton>
+  <CopyButton small text={text} className={`${nearby} ${className}`} />
 );
+const nearby = "opacity-0 group-hover/said:opacity-100 focus-visible:opacity-100";
 
 // One formatter for all: making one is slow, and every message shows a time.
 const dateTime = new Intl.DateTimeFormat(undefined, {
@@ -1149,7 +1210,7 @@ export const Said = ({
   children?: ReactNode;
 }) => (
   <div data-step={step} className="group/said mt-6 mb-2 flex flex-col items-end first:mt-0">
-    <div className="w-fit max-w-[85%] rounded-lg bg-raised px-4 py-2.5">
+    <div className="w-fit max-w-[85%] rounded-lg bg-raised px-4 py-2">
       {!!pictures?.length && (
         <div className="mb-2 flex flex-wrap justify-end gap-2">
           {pictures.map((p, i) => (
@@ -1178,13 +1239,14 @@ export const Said = ({
 function Rewrite({ task, step, close }: { task: number; step: Step; close: () => void }) {
   const said = step.body.kind === "user" ? step.body : { text: "", pictures: undefined };
   const [text, setText] = useState(said.text);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<"undo" | "send" | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const choice = useRef<HTMLDivElement>(null);
   const idle = useApp((s) => mayStart(s, task));
   const sendKey = useApp((s) => s.settings.sendKey);
   // Files changed since then: the user says what happens to them, nothing is assumed.
   const changed = useApp((s) => !!s.histories[task]?.undoable.some((run) => run >= step.run));
+  const coder = useApp((s) => s.settings.coder);
   const ready = idle && !sent && !!text.trim();
   useEffect(() => {
     const el = box.current;
@@ -1193,10 +1255,10 @@ function Rewrite({ task, step, close }: { task: number; step: Step; close: () =>
   }, []);
   const send = async (undo: boolean) => {
     if (!ready) return;
-    setSent(true);
+    setSent(undo ? "undo" : "send");
     const rewind = { step: step.id, undo };
     if (await startRun(task, text.trim(), undefined, said.pictures, rewind)) close();
-    else setSent(false);
+    else setSent(null);
   };
   return (
     <form
@@ -1215,7 +1277,7 @@ function Rewrite({ task, step, close }: { task: number; step: Step; close: () =>
       className="mt-6 mb-2 rounded-lg border border-edge bg-box first:mt-0"
     >
       {!!said.pictures?.length && (
-        <div className="flex flex-wrap gap-2 px-4 pt-3.5">
+        <div className="flex flex-wrap gap-2 px-4 pt-3">
           {said.pictures.map((p, i) => (
             <Thumb key={p} name={p} label={`Picture ${i + 1}`} size={64} />
           ))}
@@ -1236,12 +1298,14 @@ function Rewrite({ task, step, close }: { task: number; step: Step; close: () =>
           if (changed) choice.current?.querySelector("button")?.focus();
           else void send(false);
         }}
-        className="field-sizing-content block max-h-[40vh] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-md select-text focus-visible:outline-none"
+        className="field-sizing-content block max-h-[40vh] w-full resize-none bg-transparent px-4 pt-3 pb-2 text-md select-text focus-visible:outline-none"
       />
-      <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-2">
         <p className="min-w-40 flex-1 px-1.5 text-sm text-muted">
           {changed
-            ? "The agent changed files after this message."
+            ? coder
+              ? "The agent changed files after this message."
+              : "The cat changed things after this."
             : "What came after this message is set aside, not deleted."}
         </p>
         <Button kind="quiet" onClick={close}>
@@ -1249,15 +1313,15 @@ function Rewrite({ task, step, close }: { task: number; step: Step; close: () =>
         </Button>
         {changed ? (
           <div ref={choice} className="flex flex-wrap gap-2">
-            <Button disabled={!ready} onClick={() => send(true)}>
+            <Button busy={sent === "undo"} disabled={!ready} onClick={() => send(true)}>
               Undo changes and send
             </Button>
-            <Button disabled={!ready} onClick={() => send(false)}>
+            <Button busy={sent === "send"} disabled={!ready} onClick={() => send(false)}>
               Keep changes and send
             </Button>
           </div>
         ) : (
-          <Button kind="primary" type="submit" disabled={!ready}>
+          <Button kind="primary" type="submit" busy={!!sent} disabled={!ready}>
             Send
           </Button>
         )}
@@ -1266,11 +1330,10 @@ function Rewrite({ task, step, close }: { task: number; step: Step; close: () =>
   );
 }
 
-const nearby = "size-6! opacity-0 group-hover/said:opacity-100 focus-visible:opacity-100";
-
 /** A message in the conversation, and what can still be done with it. */
 function Message({ task, step, files, aside }: MessageProps) {
   const [writing, setWriting] = useState(false);
+  const coder = useApp((s) => s.settings.coder);
   const idle = useApp((s) => mayStart(s, task));
   if (step.body.kind !== "user") return null;
   const { text, pictures } = step.body;
@@ -1286,17 +1349,21 @@ function Message({ task, step, files, aside }: MessageProps) {
           changeDraft(`reply-${task}`, { request: text });
           focusComposer();
         }}
+        small
         className={nearby}
       >
-        <Pencil size={12} strokeWidth={1.75} />
+        <Pencil size={16} strokeWidth={1.75} />
       </IconButton>
-      <IconButton
-        label="Fork: try it differently in a new task"
-        onClick={() => forkMessage(task, step)}
-        className={nearby}
-      >
-        <GitFork size={12} strokeWidth={1.75} />
-      </IconButton>
+      {coder && (
+        <IconButton
+          label="Fork: try it differently in a new task"
+          onClick={() => forkMessage(task, step)}
+          small
+          className={nearby}
+        >
+          <GitFork size={16} strokeWidth={1.75} />
+        </IconButton>
+      )}
     </Said>
   );
 }
@@ -1310,9 +1377,19 @@ interface MessageProps {
 const FactLine = ({ fact }: { fact: Fact }) => (
   <li className="flex min-w-0 items-start gap-2" data-tip={fact.detail}>
     {fact.ok ? (
-      <CheckIcon size={14} className="mt-[3px] shrink-0 text-added" aria-label="Yes" />
+      <CheckIcon
+        size={16}
+        strokeWidth={1.75}
+        className="mt-0.5 shrink-0 text-added"
+        aria-label="Yes"
+      />
     ) : (
-      <CircleAlert size={14} className="mt-[3px] shrink-0 text-warn" aria-label="Not yet" />
+      <CircleAlert
+        size={16}
+        strokeWidth={1.75}
+        className="mt-0.5 shrink-0 text-warn"
+        aria-label="Not yet"
+      />
     )}
     <span className="min-w-0 break-words">{fact.text}</span>
   </li>
@@ -1336,12 +1413,12 @@ function LookedAt({ body }: { body: ToolBody }) {
       }
     >
       <Panel>
-        <ul className="grid gap-1 px-3 py-2.5 text-sm">
+        <ul className="grid gap-1 px-3 py-2 text-sm">
           {all.map((f) => (
             <FactLine key={f.text} fact={f} />
           ))}
           {seen.errors.map((e) => (
-            <li key={e} className="selectable pl-[22px] font-mono break-words text-muted">
+            <li key={e} className="selectable pl-6 font-mono break-words text-muted">
               {e}
             </li>
           ))}
@@ -1364,16 +1441,20 @@ function Worked({ run, steps, open: wish, children }: WorkedProps) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-mx-2 flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-muted transition-colors hover:bg-hover hover:text-text"
+        className="-mx-2 flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-muted answers hover:text-text"
       >
         <span>
           Worked for {duration((run.ended ?? run.started) - run.started)}
           {files > 0 && `, ${count(files, "file")}`}
         </span>
         {files > 0 && <Stat files={diffs} />}
-        <ChevronRight size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight
+          size={16}
+          strokeWidth={1.75}
+          className={`transition-transform ${open ? "rotate-90" : ""}`}
+        />
       </button>
-      {open && <div className="fade-in mt-1 ml-[7px] border-l border-rule pl-4">{children}</div>}
+      {open && <div className="fade-in mt-1 ml-2 border-l border-rule pl-4">{children}</div>}
     </div>
   );
 }
@@ -1388,22 +1469,20 @@ interface WorkedProps {
 function NextSteps({ task, next }: { task: number; next: string[] }) {
   return (
     <section aria-label="What could come next" className="mt-4">
-      <h2 className="mb-1 text-sm text-muted">Next, maybe</h2>
-      <ul className="grid gap-1.5">
-        {next.map((n, i) => (
-          <li key={n}>
+      <h2 className="mb-2 text-sm text-muted">Next, maybe</h2>
+      <ul className="grid justify-items-start gap-2">
+        {next.map((n) => (
+          <li key={n} className="max-w-full">
             <button
               type="button"
               onClick={() => {
                 changeDraft(`reply-${task}`, { request: n });
                 focusComposer();
               }}
-              className="flex min-h-9 w-full items-center gap-3 rounded-md bg-raised/60 px-2.5 py-1.5 text-left transition-colors hover:bg-raised"
+              className="flex min-h-8 max-w-full items-center gap-2 rounded-md bg-fill py-1 pr-2 pl-3 text-left hover:bg-fill-hover active:scale-[0.97]"
             >
-              <span className="grid size-5 shrink-0 place-items-center rounded-sm bg-fill text-xs text-muted">
-                {i + 1}
-              </span>
               <span className="min-w-0 break-words">{n}</span>
+              <ArrowDown size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
             </button>
           </li>
         ))}
@@ -1412,44 +1491,76 @@ function NextSteps({ task, next }: { task: number; next: string[] }) {
   );
 }
 
+/** Offers taken without a question, so that one that failed is not tried forever. */
+const taken = new Set<number>();
+/** Only what was wished for just now: an old offer in an old chat stays one. */
+const JUST_NOW = 60_000;
+
 /** What it is to build needs files: a folder is made with one click. */
-function Offer({ task, name }: { task: number; name: string }) {
+function Offer({ task, name, ended }: { task: number; name: string; ended: number | null }) {
+  const coder = useApp((s) => s.settings.coder);
   const chats = useApp((s) => !!s.project?.chats);
   const idle = useApp((s) => mayStart(s, task));
   const projects = useApp((s) => s.projects);
   const place = useApp((s) => s.project?.name);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"new" | "mine" | null>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
+  const go = async (to: Parameters<typeof settleChat>[1]) => {
+    setBusy(typeof to === "object" && "name" in to ? "new" : "mine");
+    if (await settleChat(task, to)) await startRun(task);
+    else setBusy(null);
+  };
+  // Without "I can code" nobody is asked for a folder: the wish leads straight to the thing.
+  const byItself = !coder && chats && idle && ended !== null && Date.now() - ended < JUST_NOW;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as soon as it may
+  useEffect(() => {
+    if (!byItself || taken.has(task)) return;
+    taken.add(task);
+    void go({ name: name || "My game" });
+  }, [byItself, task]);
+  if (!coder)
+    return chats ? (
+      <section aria-label="Make it" className="float-in my-4 flex min-h-10 items-center gap-3">
+        <h2 className="font-pixel text-3xl leading-none">Let's build it</h2>
+        {!busy && !(byItself && !taken.has(task)) && (
+          <Button kind="primary" disabled={!idle} onClick={() => go({ name: name || "My game" })}>
+            Start
+          </Button>
+        )}
+        {busy && <Spinner />}
+      </section>
+    ) : null;
   if (!chats)
     return (
       <p className="my-2 flex items-center gap-2 text-muted">
-        <FolderPlus size={14} strokeWidth={1.75} className="shrink-0" />
+        <FolderPlus size={16} strokeWidth={1.75} className="shrink-0" />
         Went on in the project {place}
       </p>
     );
-  const go = async (to: Parameters<typeof settleChat>[1]) => {
-    setBusy(true);
-    if (await settleChat(task, to)) await startRun(task);
-    else setBusy(false);
-  };
   return (
     <section
       aria-label="Make a project"
-      className="float-in my-4 rounded-lg border border-edge bg-box p-4"
+      className="float-in my-4 rounded-lg border border-rule bg-box p-4"
     >
       <h2 className="font-pixel text-3xl leading-none">Let's build it</h2>
-      <p className="mt-1.5 text-pretty text-muted">
+      <p className="mt-2 text-pretty text-muted">
         It needs a folder for its files. I make a new one in Documents, Straycode, and start right
         away.
       </p>
-      <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <Button kind="primary" disabled={!idle || busy} onClick={() => go({ name })}>
-          <FolderPlus size={15} strokeWidth={1.75} />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button
+          kind="primary"
+          busy={busy === "new"}
+          disabled={!idle || !!busy}
+          onClick={() => go({ name })}
+        >
+          <FolderPlus size={16} strokeWidth={1.75} />
           Make {name || "a project"}
         </Button>
         <Button
-          disabled={!idle || busy}
+          busy={busy === "mine"}
+          disabled={!idle || !!busy}
           aria-haspopup="menu"
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
@@ -1460,7 +1571,7 @@ function Offer({ task, name }: { task: number; name: string }) {
         </Button>
         <Button
           kind="quiet"
-          disabled={!idle || busy}
+          disabled={!idle || !!busy}
           onClick={() => startRun(task, "Just tell me about it here. No project for now.")}
         >
           Only talk about it
@@ -1477,14 +1588,14 @@ function Offer({ task, name }: { task: number; name: string }) {
               id: String(p.id),
               label: p.name,
               disabled: !p.available,
-              icon: <Folder size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+              icon: <Folder size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
               run: () => go({ project: p.id }),
             })),
             {
               id: "pick",
               label: "Choose another folder",
               separated: projects.length > 0,
-              icon: <FolderOpen size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+              icon: <FolderOpen size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
               run: () => go("pick"),
             },
           ]}
@@ -1541,7 +1652,7 @@ const StepView = memo(function StepView({
     case "thought":
       return thinking === "hide" ? null : (
         <Action icon={Brain} verb={`Thought for ${duration(body.ms)}`} open={thinking === "open"}>
-          <p className="selectable mt-1 mb-2 ml-[5px] max-h-[360px] overflow-y-auto border-l border-rule pl-4 break-words whitespace-pre-wrap text-muted">
+          <p className="selectable mt-1 mb-2 ml-2 max-h-[360px] overflow-y-auto border-l border-rule pl-4 break-words whitespace-pre-wrap text-muted">
             {body.text}
           </p>
         </Action>
@@ -1551,25 +1662,26 @@ const StepView = memo(function StepView({
       // While it works, the plan itself stays in view above the message box.
       if (plan.active && plan.done < plan.steps.length)
         return (
-          <p className="flex min-h-7 items-center gap-2 text-muted">
-            <ListTodo size={14} strokeWidth={1.75} className="shrink-0" />
+          <p className="flex min-h-8 items-center gap-2 text-muted">
+            <ListTodo size={16} strokeWidth={1.75} className="shrink-0" />
             Made a plan with {count(plan.steps.length, "step")}
           </p>
         );
       return <Plan steps={plan.steps} done={plan.done} active={plan.active} />;
+    // Told in the details of the run.
     case "chosen":
-      return <Chosen steps={[step]} />;
+      return null;
     case "offer":
-      return <Offer task={task} name={body.name} />;
+      return <Offer task={task} name={body.name} ended={null} />;
     case "note":
       return <p className="my-1 text-sm text-muted">{body.title}</p>;
     case "condensed":
       return body.story ? (
         <Action icon={Brain} verb="Compacted: the model summed up everything above">
-          <p className="selectable mt-1 mb-2 ml-[5px] border-l border-rule pl-4 break-words whitespace-pre-wrap text-muted">
+          <p className="selectable mt-1 mb-2 ml-2 border-l border-rule pl-4 break-words whitespace-pre-wrap text-muted">
             {body.story}
           </p>
-          <p className="mb-2 ml-[5px] pl-4 text-sm text-muted">
+          <p className="mb-2 ml-2 pl-4 text-sm text-muted">
             The app's own summary of what really happened goes with it, and counts where they
             differ.
           </p>
@@ -1676,31 +1788,14 @@ export function bundles(steps: Step[], active: boolean): Step[][] {
   for (const s of steps) {
     const last = out.at(-1);
     if (last && isQuiet(s) && last.every(isQuiet)) last.push(s);
-    // Looking for a model that answers is one line, however long it took.
-    else if (last && s.body.kind === "chosen" && last[0]?.body.kind === "chosen") last.push(s);
     else out.push([s]);
   }
   // What is going on right now stays in sight.
   const now = active ? out.at(-1) : undefined;
-  return out.flatMap((b) =>
-    b[0]?.body.kind === "chosen" ? [b] : b.length < 3 || b === now ? b.map((s) => [s]) : [b],
-  );
+  return out.flatMap((b) => (b.length < 3 || b === now ? b.map((s) => [s]) : [b]));
 }
 
-export const RunSteps = memo(function RunSteps({
-  task,
-  run,
-  steps,
-  from,
-  live: now,
-  can,
-  undone,
-  newest,
-  files,
-  before,
-  cut = false,
-  aside = false,
-}: {
+interface RunStepsProps {
   task: number;
   run: Run;
   steps: Step[];
@@ -1719,7 +1814,202 @@ export const RunSteps = memo(function RunSteps({
   newest: boolean;
   /** Files the user attached, shown with the first message. */
   files: string[];
-}) {
+}
+
+/** What it did between two things it said, in plain sentences. */
+function Did({ steps, active }: { steps: Step[]; active: boolean }) {
+  const all = plainSteps(steps);
+  if (!all.length) return null;
+  const list = (
+    <ul className="my-2 grid gap-1 text-muted">
+      {all.map((p) => (
+        <li key={p.id}>
+          {p.text}
+          {p.exact && (
+            <Exactly>
+              <Exact text={p.exact} />
+            </Exactly>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  return active || all.length < 3 ? list : <Folded>{list}</Folded>;
+}
+function Folded({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="my-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-mx-2 flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-muted answers hover:text-text"
+      >
+        What the cat did
+        <ChevronRight
+          size={16}
+          strokeWidth={1.75}
+          className={`transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </button>
+      {open && <div className="fade-in ml-2 border-l border-rule pl-4">{children}</div>}
+    </div>
+  );
+}
+
+/** What is happening this second, for somebody who does not care by whom. */
+function PlainNow({ live, run, task }: { live: Live; run: Run; task: number }) {
+  const folder = useApp(hasFolder);
+  const text = useSmoothText(live.text);
+  const steady = useSteady(
+    { reading: "Thinking", thinking: "Thinking", writing: "Writing", acting: "Working" }[
+      live.phase
+    ],
+  );
+  const [asked, setAsked] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    setAsked(false);
+    if (live.phase !== "thinking") return;
+    const timer = setTimeout(() => setLong(true), Math.max(0, live.since + 15_000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [live.phase, live.since]);
+  return (
+    <div>
+      {text && <Prose text={folder ? plainAnswer(halfway(text)) : halfway(text)} />}
+      <p className="flex min-h-8 items-center gap-2 text-muted">
+        <Spinner />
+        {live.waits_until ? (
+          <ShortBreak until={live.waits_until} />
+        ) : (
+          <>
+            <span className="shimmer">{steady}</span>
+            <span className="text-sm tabular-nums">
+              <Since at={run.started} />
+            </span>
+          </>
+        )}
+        {long && !live.waits_until && (
+          <Button
+            busy={asked}
+            data-tip="Ends the thinking and asks for the answer"
+            onClick={() => {
+              setAsked(true);
+              api.hurryRun(task).catch(() => setAsked(false));
+            }}
+            className="fade-in"
+          >
+            Answer now
+          </Button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** What it thinks with asked for a pause; the app goes on by itself. */
+export function ShortBreak({ until }: { until: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  return <>A short break. It goes on in {Math.max(0, Math.ceil((until - now) / 1000))} s</>;
+}
+
+/** A run without files, code, numbers and names of models. */
+function PlainRun({ task, run, steps, from, live, files, newest, cut, aside }: RunStepsProps) {
+  const folder = useApp(hasFolder);
+  const active = isActive(run);
+  const next = newest ? nextIdeas(run, steps) : none;
+  const firstSaid = steps.find((s) => s.body.kind === "user")?.id;
+  const out: ReactNode[] = [];
+  let did: Step[] = [];
+  const flush = () => {
+    if (did.length) out.push(<Did key={`did-${did[0]?.id}`} steps={did} active={active} />);
+    did = [];
+  };
+  for (const s of steps) {
+    if (s.id < from) continue;
+    const b = s.body;
+    if (b.kind === "tool" && b.state === "waiting") {
+      flush();
+      out.push(<PlainQuestion key={s.id} task={task} step={s.id} body={b} />);
+    } else if (b.kind === "tool" || b.kind === "thought") {
+      // That it thought is only worth a word where it also did something.
+      if (b.kind === "tool") did.push(s);
+    } else if (b.kind === "user") {
+      flush();
+      out.push(
+        <Message
+          key={s.id}
+          task={task}
+          step={s}
+          files={s.id === firstSaid ? files : none}
+          aside={!!aside}
+        />,
+      );
+    } else if (b.kind === "say") {
+      flush();
+      const text = folder ? plainAnswer(b.text) : ideas(b.text).text;
+      if (text)
+        out.push(
+          <div key={s.id} data-step={s.id} className="group/said relative my-3">
+            <Prose text={text} />
+            {b.cut && <p className="mt-1 text-muted">It was cut off here.</p>}
+            <Copy text={text} className="absolute top-0 -right-6" />
+          </div>,
+        );
+    } else if (b.kind === "offer") {
+      flush();
+      out.push(
+        <Offer key={s.id} task={task} name={b.name} ended={newest && !active ? run.ended : null} />,
+      );
+    }
+  }
+  flush();
+  const acting = steps.some((s) => s.body.kind === "tool" && s.body.state === "waiting");
+  const made = steps.some((s) => s.body.kind === "tool" && s.body.files?.length);
+  const looked = steps.findLast((s) => s.body.kind === "tool" && s.body.looked)?.body;
+  const seen = looked?.kind === "tool" ? looked.looked : undefined;
+  return (
+    <>
+      {out}
+      {live && active && newest && !acting && <PlainNow live={live} run={run} task={task} />}
+      {newest && !active && made && seen && (
+        <ul aria-label="What came out" className="my-3 grid gap-1">
+          {plainFacts(seen).map((f) => (
+            <FactLine key={f.text} fact={f} />
+          ))}
+        </ul>
+      )}
+      {newest && !active && !cut && run.state !== "done" && <Trouble task={task} run={run} />}
+      {next.length > 0 && <NextSteps task={task} next={next} />}
+    </>
+  );
+}
+
+export const RunSteps = memo(function RunSteps(props: RunStepsProps) {
+  const coder = useApp((s) => s.settings.coder);
+  return coder ? <FullRun {...props} /> : <PlainRun {...props} />;
+});
+
+function FullRun({
+  task,
+  run,
+  steps,
+  from,
+  live: now,
+  can,
+  undone,
+  newest,
+  files,
+  before,
+  cut = false,
+  aside = false,
+}: RunStepsProps) {
   const active = isActive(run);
   const live = newest && active ? now : null;
   // One plan, where it was first made, always as it stands now.
@@ -1731,7 +2021,8 @@ export const RunSteps = memo(function RunSteps({
   const shown = useMemo(
     () =>
       bundles(
-        steps.filter((s) => s.id >= from),
+        // Which model was taken is told in the details of the run.
+        steps.filter((s) => s.id >= from && s.body.kind !== "chosen"),
         active,
       ),
     [steps, from, active],
@@ -1741,19 +2032,12 @@ export const RunSteps = memo(function RunSteps({
     () => (active || cut || aside || wish === "open" ? null : takeApart(run, shown.flat())),
     [active, cut, aside, wish, run, shown],
   );
-  const last = steps.findLast((s) => s.body.kind === "say")?.body;
-  const next = newest && !active && last?.kind === "say" ? ideas(last.text).next : [];
+  const next = newest ? nextIdeas(run, steps) : none;
   const acting = steps.some(
     (s) => s.body.kind === "tool" && (s.body.state === "waiting" || s.body.state === "running"),
   );
   const draw = (some: Step[][]) =>
     some.map((bundle) => {
-      const [one] = bundle;
-      if (one?.body.kind === "chosen") {
-        // The same model as before, at the first try: nothing to tell.
-        const same = bundle.length === 1 && one.body.model === before;
-        return same ? null : <Chosen key={`c${one.id}`} steps={bundle} />;
-      }
       const all = bundle.map((s) => (
         <StepView
           key={s.id}
@@ -1769,7 +2053,7 @@ export const RunSteps = memo(function RunSteps({
         all
       ) : (
         <Action key={`b${bundle[0]?.id}`} icon={Search} verb={summary(bundle)}>
-          <div className="ml-[7px] border-l border-rule pl-4">{all}</div>
+          <div className="ml-2 border-l border-rule pl-4">{all}</div>
         </Action>
       );
     });
@@ -1787,7 +2071,7 @@ export const RunSteps = memo(function RunSteps({
       ) : (
         draw(shown)
       )}
-      {live && !acting && <Now live={live} run={run} plan={plan} task={task} />}
+      {live && !acting && <Now live={live} run={run} steps={steps} plan={plan} task={task} />}
       {!active && !cut && (
         <Ending
           task={task}
@@ -1799,7 +2083,7 @@ export const RunSteps = memo(function RunSteps({
           folded={!!apart}
         />
       )}
-      {next.length > 0 && run.state === "done" && <NextSteps task={task} next={next} />}
+      {next.length > 0 && <NextSteps task={task} next={next} />}
     </>
   );
-});
+}

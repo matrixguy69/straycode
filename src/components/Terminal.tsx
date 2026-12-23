@@ -264,7 +264,7 @@ export default function Terminal() {
               type="button"
               aria-pressed={s.key === shown}
               onClick={() => useSessions.setState({ shown: s.key })}
-              className="flex h-7 items-center rounded-md pr-7 pl-2.5 text-sm text-muted transition-colors hover:bg-hover hover:text-text aria-pressed:bg-fill aria-pressed:text-text"
+              className="flex h-8 items-center rounded-md pr-8 pl-3 text-sm text-muted answers hover:text-text aria-pressed:bg-fill! aria-pressed:text-text"
             >
               {s.name}
             </button>
@@ -273,9 +273,9 @@ export default function Terminal() {
               aria-label={`End ${s.name}`}
               data-tip="End it, with everything started in it"
               onClick={() => remove(s.key)}
-              className="absolute right-1 grid size-5 place-items-center rounded-sm text-muted hover:bg-fill-hover hover:text-text"
+              className="absolute right-1 grid size-6 place-items-center rounded-sm text-muted answers hover:text-text"
             >
-              <X size={12} />
+              <X size={16} strokeWidth={1.75} />
             </button>
           </div>
         ))}
@@ -285,7 +285,7 @@ export default function Terminal() {
           onClick={() => add(project)}
           className="disabled:opacity-40"
         >
-          <Plus size={14} />
+          <Plus size={16} strokeWidth={1.75} />
         </IconButton>
         <p
           className="ml-auto min-w-0 truncate pl-3 text-xs text-muted"
@@ -300,7 +300,7 @@ export default function Terminal() {
         <div className="m-auto grid justify-items-center gap-3 p-6 text-muted">
           No terminal is open.
           <Button onClick={() => add(project)}>
-            <Plus size={14} /> New terminal
+            <Plus size={16} strokeWidth={1.75} /> New terminal
           </Button>
         </div>
       )}
@@ -316,7 +316,7 @@ export default function Terminal() {
               add(project);
             }}
           >
-            <RotateCw size={13} /> Start again
+            <RotateCw size={16} strokeWidth={1.75} /> Start again
           </Button>
         </div>
       )}

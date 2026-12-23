@@ -7,28 +7,25 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <main>
-      <section id="start">
-        <h1>School quiz</h1>
-        <p>One line for each question: the question, a = sign, the answer.</p>
-        <textarea id="notes" rows="8" aria-label="Your questions"></textarea>
-        <button id="go" class="main">Quiz me</button>
-        <p id="problem" role="alert"></p>
-      </section>
-      <section id="round" hidden>
-        <p id="count"></p>
-        <div id="bar"><i></i></div>
-        <h2 id="question"></h2>
-        <div id="answers"></div>
-        <button id="next" class="main" hidden>Next</button>
-      </section>
-      <section id="end" hidden>
-        <h1 id="result"></h1>
-        <ul id="wrong"></ul>
-        <button id="again" class="main">Once more</button>
-        <button id="change">Change the questions</button>
-      </section>
-    </main>
+    <canvas id="screen" aria-label="A cat hops from stone to stone"></canvas>
+    <header>
+      <span id="count">School quiz</span>
+      <span>Right <b id="score">0</b></span>
+    </header>
+    <section id="ask" hidden>
+      <div id="time"><i></i></div>
+      <h2 id="question" role="status"></h2>
+      <div id="answers"></div>
+    </section>
+    <section id="card">
+      <h1>School quiz</h1>
+      <p id="message" role="status"></p>
+      <textarea id="notes" rows="6" hidden aria-label="Your questions" placeholder="5 x 5 = 25&#10;Capital of Peru = Lima"></textarea>
+      <button id="play">Start</button>
+      <button id="paste" class="quiet">Paste my own questions</button>
+    </section>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
     <script src="quiz.js"></script>
   </body>
 </html>

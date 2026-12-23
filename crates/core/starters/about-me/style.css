@@ -1,92 +1,141 @@
+/* The colours come from the knobs "Style" and "Your colour". page.js sets them. */
 :root {
-  --paper: #fff9f0;
-  --text: #2a2118;
-  --main: #c2571a;
+  --paper: #12121b;
+  --card: #1d1d2b;
+  --text: #f0eeeb;
+  --soft: #b5b0c0;
+  --colour: #f4a254;
 }
 
 * {
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--paper);
   color: var(--text);
-  font: 18px/1.6 "Segoe UI", system-ui, sans-serif;
+  font: 19px/1.55 "Segoe UI", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+/* The picture at the top is one big button. */
+#scene {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: clamp(230px, 42vh, 380px);
+  padding: 0;
+  border: 0;
+  border-bottom: 6px solid var(--colour);
+  overflow: hidden;
+  background: #0b0b18;
+  font: inherit;
+  cursor: pointer;
+}
+
+#scene:focus-visible {
+  outline: 4px solid var(--text);
+  outline-offset: -4px;
+}
+
+#screen {
+  display: block;
+  image-rendering: pixelated;
+}
+
+#reply {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  width: max-content;
+  max-width: 88%;
+  padding: 8px 16px;
+  translate: -50% 0;
+  background: #f7f4ee;
+  color: #1c1420;
+  font-weight: 600;
+}
+
+#reply:empty {
+  display: none;
 }
 
 main {
-  max-width: 760px;
+  max-width: 820px;
   margin: 0 auto;
-  padding: 56px 20px 80px;
-}
-
-.face {
-  display: grid;
-  place-items: center;
-  width: 104px;
-  height: 104px;
-  border-radius: 50%;
-  background: #ffd9a8;
-  font-size: 56px;
+  padding: 36px 20px 72px;
 }
 
 h1 {
-  margin: 22px 0 6px;
-  font-size: clamp(36px, 8vw, 56px);
-  line-height: 1.1;
+  margin: 0 0 8px;
+  font-size: clamp(38px, 8vw, 60px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+#name {
+  box-shadow: inset 0 -0.18em 0 var(--colour);
 }
 
 h2 {
-  margin: 52px 0 14px;
-  font-size: 25px;
+  margin: 44px 0 14px;
+  font-size: 26px;
+  line-height: 1.2;
 }
 
 h3 {
   margin: 0;
-  font-size: 19px;
+  font-size: 20px;
+  line-height: 1.3;
 }
 
 p {
   margin: 0;
+  color: var(--soft);
 }
 
-button {
-  margin: 22px 0 8px;
-  border: 0;
-  border-radius: 12px;
-  padding: 12px 24px;
-  background: var(--main);
-  color: #fff;
-  font: 600 17px "Segoe UI", system-ui, sans-serif;
-  cursor: pointer;
+#line {
+  font-size: 22px;
 }
 
-button:hover {
-  filter: brightness(1.08);
-}
-
-#reply {
-  min-height: 29px;
-}
-
-.cards {
+#things {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.cards li {
-  padding: 22px 18px;
-  border-radius: 14px;
-  background: var(--colour);
-  color: #1b1510;
-  transition: transform 0.2s;
+#things li {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 16px;
+  background: var(--card);
+  box-shadow: 0 5px 0 #00000022;
+  transition: transform 0.15s;
 }
 
-.cards li:hover {
-  transform: translateY(-3px) rotate(-0.6deg);
+#things li:hover {
+  transform: translateY(-3px);
+}
+
+#things canvas {
+  flex: none;
+  width: 72px;
+  background: #17152a;
+  image-rendering: pixelated;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #things li {
+    transition: none;
+  }
 }

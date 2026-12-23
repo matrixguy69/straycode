@@ -32,5 +32,11 @@ export default defineConfig({
   },
   build: { target: "es2022" },
   // The first use of dates and the like is slow on a busy PC (bug B6).
-  test: { testTimeout: 20_000, environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
+  test: {
+    testTimeout: 20_000,
+    environment: "jsdom",
+    // One browser stand-in for each worker instead of one for each file: 9 s, not 32.
+    pool: "vmThreads",
+    include: ["src/**/*.test.{ts,tsx}"],
+  },
 });

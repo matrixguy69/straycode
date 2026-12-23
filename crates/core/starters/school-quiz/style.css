@@ -1,10 +1,10 @@
+/* The colours of the words and the card. The colours of the game are in knobs.js and quiz.js. */
 :root {
-  --ground: #10273a;
-  --card: #1b3c57;
-  --text: #e9f4ff;
+  --ground: #0b0b18;
+  --card: #15151f;
+  --edge: #63a37a;
+  --text: #f0eeeb;
   --lamp: #ffc774;
-  --good: #2f8f5b;
-  --bad: #b9504b;
 }
 
 * {
@@ -17,108 +17,273 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--ground);
   color: var(--text);
-  font: 17px/1.5 "Segoe UI", system-ui, sans-serif;
+  font: 600 18px/1.4 "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-main {
-  width: min(560px, 100%);
+#screen {
+  position: fixed;
+  inset: 0 auto auto 0;
+  image-rendering: pixelated;
+  touch-action: none;
 }
 
-h1 {
-  margin: 0 0 8px;
-  font-size: 34px;
-  line-height: 1.15;
+/* The bar at the top. */
+header {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: 48px;
+  padding: 0 16px;
+  background: #0b0b14;
+  pointer-events: none;
 }
 
-h2 {
-  margin: 22px 0;
-  font-size: 27px;
-  line-height: 1.25;
+header b {
+  display: inline-block;
+  min-width: 1.2em;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
 }
 
-p {
-  margin: 0 0 14px;
-  opacity: 0.85;
+header b.up {
+  animation: up 0.25s;
 }
 
-textarea {
-  display: block;
-  width: 100%;
-  margin-bottom: 16px;
-  padding: 14px;
-  border: 1px solid #ffffff2e;
-  border-radius: 12px;
+@keyframes up {
+  40% {
+    transform: scale(1.35);
+    color: var(--lamp);
+  }
+}
+
+/* The card in the middle. Its corners are steps, like everything here. */
+#card {
+  position: fixed;
+  inset: 48px 0 0;
+  margin: auto auto 24px;
+  width: min(400px, 100% - 40px);
+  height: fit-content;
+  padding: 22px 20px 24px;
+  text-align: center;
   background: var(--card);
-  color: inherit;
-  font: inherit;
-  resize: vertical;
+  box-shadow:
+    0 -5px 0 var(--edge),
+    0 5px 0 var(--edge),
+    -5px 0 0 var(--edge),
+    5px 0 0 var(--edge);
+}
+
+#card h1 {
+  margin: 0 0 8px;
+  line-height: 0;
+}
+
+#card h1 canvas {
+  image-rendering: pixelated;
+}
+
+#card p {
+  margin: 0 0 16px;
+  text-wrap: balance;
 }
 
 button {
+  min-height: 48px;
+  padding: 0 32px;
   border: 0;
-  border-radius: 12px;
-  padding: 13px 22px;
-  background: var(--card);
-  color: inherit;
-  font: inherit;
+  background: var(--lamp);
+  color: #1d1608;
+  font: 700 19px "Segoe UI", system-ui, sans-serif;
+  box-shadow: 0 5px 0 #b9803a;
   cursor: pointer;
 }
 
-button:hover:enabled {
-  filter: brightness(1.12);
+button:hover {
+  background: #ffd592;
 }
 
-button.main {
-  background: var(--lamp);
-  color: #1d1608;
-  font-weight: 600;
+button:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #b9803a;
 }
 
-#problem {
-  margin-top: 12px;
-  color: #ffb3ad;
+button:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
 }
 
-#bar {
-  height: 8px;
-  border-radius: 4px;
+/* The question and its answers, at the bottom. */
+#ask {
+  position: fixed;
+  inset: auto 0 0;
+  padding: 14px 16px 20px;
   background: var(--card);
-  overflow: hidden;
+  box-shadow: 0 -5px 0 var(--edge);
 }
 
-#bar i {
+#ask > * {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+#time {
+  height: 10px;
+  margin-bottom: 12px;
+  background: #2b2b3b;
+}
+
+#time i {
   display: block;
   height: 100%;
-  width: 0;
-  background: var(--lamp);
-  transition: width 0.3s;
+  width: 100%;
+  background: var(--edge);
+}
+
+#time.late i {
+  background: #f0817c;
+}
+
+#question {
+  margin-block: 0 12px;
+  font-size: 23px;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
 }
 
 #answers {
   display: grid;
-  gap: 10px;
-  margin-bottom: 20px;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 12px;
 }
 
 #answers button {
-  text-align: left;
+  position: relative;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 12px;
+  background: #2f3c5c;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.2;
+  box-shadow: 0 5px 0 #1d2740;
   overflow-wrap: anywhere;
 }
 
-#answers .good {
-  background: var(--good);
+#answers button:hover:enabled {
+  background: #3b4b72;
 }
 
-#answers .bad {
-  background: var(--bad);
+#answers button:active:enabled {
+  box-shadow: 0 2px 0 #1d2740;
 }
 
-#wrong {
-  padding-left: 20px;
+#answers button.good {
+  background: #2f8f5b;
+  box-shadow: 0 5px 0 #1d5f3b;
+}
+
+#answers button.bad {
+  background: #b9504b;
+  box-shadow: 0 5px 0 #7c2f2c;
+}
+
+/* One large button, or the place to type in. */
+#answers.one {
+  grid-template-columns: 1fr;
+}
+
+input,
+textarea {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  border: 3px solid var(--edge);
+  border-radius: 0;
+  background: #0b0b14;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+input:focus,
+textarea:focus {
+  outline: 3px solid #ffffff;
+}
+
+#answers form button {
+  flex: none;
+}
+
+#answers form {
+  display: flex;
+  gap: 12px;
+}
+
+#card textarea {
+  margin-bottom: 16px;
+  font-weight: 400;
+  font-size: 16px;
+  text-align: left;
+  resize: none;
+}
+
+/* The quiet button under the big one. */
+#card .quiet {
+  display: block;
+  min-height: 40px;
+  margin: 14px auto -8px;
+  padding: 0 14px;
+  background: none;
+  color: var(--text);
+  font-size: 17px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  box-shadow: none;
+}
+
+#card .quiet:hover {
+  color: var(--lamp);
+}
+
+/* In a low window the card is only a small strip: the game itself stays in sight. */
+@media (max-height: 520px) {
+  #card {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px 20px;
+    width: fit-content;
+    max-width: calc(100% - 40px);
+    margin-bottom: 12px;
+    padding: 8px 16px 12px;
+  }
+
+  #card h1 {
+    margin: 0;
+  }
+
+  #card p,
+  #card #paste {
+    display: none;
+  }
+
+  #card #play {
+    min-height: 40px;
+    padding: 0 22px;
+  }
 }

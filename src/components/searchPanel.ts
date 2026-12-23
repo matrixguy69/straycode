@@ -12,6 +12,35 @@ import type { EditorView, Panel, ViewUpdate } from "@codemirror/view";
 
 const COUNT_LIMIT = 1000;
 
+const SIGNS = {
+  up: "m5 12 7-7 7 7M12 19V5",
+  down: "M12 5v14M19 12l-7 7-7-7",
+  close: "M18 6 6 18M6 6l12 12",
+};
+
+/** The same line icons as everywhere else, drawn by hand because this is plain DOM. */
+function sign(path: string) {
+  const make = (tag: string, props: Record<string, string>) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(props)) el.setAttribute(name, value);
+    return el;
+  };
+  const svg = make("svg", {
+    width: "16",
+    height: "16",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.75",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    style: "display:block;margin:auto",
+  });
+  svg.append(make("path", { d: path }));
+  return svg;
+}
+
 /** Find and replace in our own look. Plain DOM, because the editor owns this panel. */
 export function searchPanel(view: EditorView): Panel {
   const make = <T extends HTMLElement>(tag: string, className: string, props: object = {}) =>
@@ -21,10 +50,15 @@ export function searchPanel(view: EditorView): Panel {
     const b = make<HTMLButtonElement>("button", "find-button", {
       type: "button",
       textContent: text,
-      title: label,
     });
     b.setAttribute("aria-label", label);
+    b.dataset.tip = label;
     b.onclick = () => void run();
+    return b;
+  };
+  const icon = (path: string, label: string, run: () => unknown) => {
+    const b = button("", label, run);
+    b.append(sign(path));
     return b;
   };
   const field = (label: string) => {
@@ -96,9 +130,9 @@ export function searchPanel(view: EditorView): Panel {
     word,
     regexp,
     count,
-    button("↑", "Previous match (Shift+Enter)", () => findPrevious(view)),
-    button("↓", "Next match (Enter)", () => findNext(view)),
-    button("✕", "Close (Esc)", () => {
+    icon(SIGNS.up, "Previous match (Shift+Enter)", () => findPrevious(view)),
+    icon(SIGNS.down, "Next match (Enter)", () => findNext(view)),
+    icon(SIGNS.close, "Close (Esc)", () => {
       closeSearchPanel(view);
       view.focus();
     }),

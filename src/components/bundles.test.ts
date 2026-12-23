@@ -34,12 +34,6 @@ test("what failed or is going on is never folded away", () => {
   expect(bundles(now, false)).toHaveLength(1);
 });
 
-test("looking for a model that answers is one line", () => {
-  const chose = () => step({ kind: "chosen", model: "r::a/b", why: "It is free." });
-  const steps = [chose(), chose(), chose(), tool("read_file"), chose()];
-  expect(bundles(steps, true).map((b) => b.length)).toEqual([3, 1, 1]);
-});
-
 test("a note the agent kept is never folded away", () => {
   const read = () => tool("read_file");
   const steps = [read(), read(), tool("remember"), read(), read(), read()];

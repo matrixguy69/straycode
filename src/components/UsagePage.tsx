@@ -13,7 +13,7 @@ import { modelName, placeOf, shortName, splitModel } from "../state/models";
 import { useApp } from "../state/store";
 import { LogoOf, Mark } from "./Mark";
 import { leftText, renewsText } from "./Meter";
-import { Row } from "./settingsUi";
+import { Row, selectStyle } from "./settingsUi";
 import { Button, linkStyle, MiniCat } from "./ui";
 
 type Sum = Omit<UsageRow, "day" | "model" | "project">;
@@ -104,7 +104,7 @@ function Stat({ id, values, before, on, pick }: StatProps) {
       type="button"
       aria-pressed={on}
       onClick={pick}
-      className="tile relative overflow-hidden rounded-lg border border-rule bg-box px-4 pt-3 pb-8 text-left hover:border-edge aria-pressed:border-track"
+      className="tile relative overflow-hidden rounded-lg border border-rule bg-box px-4 pt-3 pb-8 text-left outline-2 outline-transparent hover:border-edge aria-pressed:outline-text focus-visible:outline-track! focus-visible:outline-offset-2"
     >
       <span className="block text-sm text-muted">{label}</span>
       <span className="block text-xl font-semibold tabular-nums">{show(total)}</span>
@@ -164,7 +164,7 @@ function Bars({ rows, days, measure }: { rows: UsageRow[]; days: string[]; measu
             aria-label={`${dayName(days[i] ?? "")}: ${show(value)}`}
             data-tip={`${dayName(days[i] ?? "")}: ${show(value)}`}
             // The whole column reacts, not only the bar.
-            className="group relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-sm transition-colors hover:bg-hover"
+            className="group relative flex h-full min-w-0 flex-1 items-end justify-center rounded-t-sm answers"
           >
             <div
               className="grow-bar w-full max-w-6 rounded-t-sm bg-track transition-[height,opacity] duration-300 ease-glide group-hover:opacity-80"
@@ -176,7 +176,7 @@ function Bars({ rows, days, measure }: { rows: UsageRow[]; days: string[]; measu
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-sm text-muted">
+      <div className="mt-2 flex justify-between text-sm text-muted">
         <span>{dayName(days[0] ?? "")}</span>
         <span>Today</span>
       </div>
@@ -219,7 +219,10 @@ function Table({
         <tbody>
           {groups.slice(0, 31).map(({ name, sum }) => (
             <tr key={name} className="border-b border-rule">
-              <td className="max-w-48 truncate py-2">
+              <td
+                className="max-w-48 truncate py-2"
+                data-tip={by === "model" ? modelName(name) : by === "day" ? undefined : name}
+              >
                 {by === "day" ? dayName(name) : by === "model" ? modelName(name) : name}
               </td>
               <td className={cell}>{sum.runs}</td>
@@ -322,7 +325,7 @@ export function Usage() {
   return (
     <div data-setting="" className="@container">
       <FreeToday />
-      <div className="mb-3 flex flex-wrap items-center gap-2.5">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <h3 className="mr-auto font-semibold">Over time</h3>
         <Filter
           label="Service"
@@ -348,7 +351,7 @@ export function Usage() {
         <div
           role="group"
           aria-label="Time"
-          className="slides flex rounded-md bg-fill/60 p-0.5 [--pill:var(--fill-hover)]"
+          className="slides flex rounded-md bg-fill/60 p-1 [--pill:var(--fill-hover)]"
         >
           {ranges.map(([n, label]) => (
             <button
@@ -356,7 +359,7 @@ export function Usage() {
               type="button"
               aria-pressed={range === n}
               onClick={() => setRange(n)}
-              className="h-6 rounded-sm px-2.5 text-muted transition-colors hover:text-text aria-pressed:bg-fill-hover aria-pressed:text-text"
+              className="h-6 rounded-sm px-2 text-muted answers hover:text-text active:scale-[0.97] aria-pressed:bg-fill-hover aria-pressed:text-text"
             >
               {label}
             </button>
@@ -373,7 +376,7 @@ export function Usage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-4 gap-2.5 @max-2xl:grid-cols-2">
+          <div className="grid grid-cols-4 gap-3 @max-2xl:grid-cols-2">
             {(["tokens", "requests", "lines", "time"] as const).map((id) => (
               <Stat
                 key={id}
@@ -416,13 +419,13 @@ export function Usage() {
           )}
           <Year rows={chosen} />
           <ModelCards rows={rows} />
-          <div className="mt-9 grid grid-cols-2 gap-x-8 gap-y-7 @max-lg:grid-cols-1">
+          <div className="mt-8 grid grid-cols-2 gap-x-8 gap-y-6 @max-lg:grid-cols-1">
             <Shares title="Projects" all={projects} />
             {free && <Shares title="Biggest tasks" all={tasks} />}
           </div>
         </>
       )}
-      <p className="mt-9 text-pretty text-muted">
+      <p className="mt-8 text-pretty text-muted">
         Tokens are counted by the service or program that ran the model, the rest by this app. All
         of it is kept on this PC only.
       </p>
@@ -436,8 +439,6 @@ export function Usage() {
     </div>
   );
 }
-
-const selectStyle = "h-7 max-w-44 rounded-md bg-fill px-2 hover:bg-fill-hover";
 
 /** Narrows everything below it down to one service, model or project. */
 function Filter({
@@ -459,7 +460,7 @@ function Filter({
       aria-label={label}
       value={value}
       onChange={(e) => pick(e.target.value)}
-      className={selectStyle}
+      className={`${selectStyle} max-w-44!`}
     >
       <option value="">{all}</option>
       {options.map(([id, name]) => (
@@ -532,14 +533,16 @@ function Service({ today, now }: { today: Today; now: number }) {
     today.failed > 0 && `${today.failed} failed`,
   ].filter((t): t is string => !!t);
   return (
-    <li aria-label={name} className="fade-in rounded-lg border border-rule bg-box p-3.5">
+    <li aria-label={name} className="fade-in rounded-lg border border-rule bg-box p-4">
       <div className="flex items-center gap-3">
         <Ring gone={meter ? meter.share : null}>
           <LogoOf id={today.service} size={18} />
         </Ring>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2">
-            <span className="min-w-0 truncate font-medium">{name}</span>
+            <span className="min-w-0 truncate font-medium" data-tip={name}>
+              {name}
+            </span>
             <span
               data-tip={meaning}
               className="shrink-0 rounded-sm bg-fill px-1.5 text-xs text-muted"
@@ -586,10 +589,10 @@ function FreeToday() {
     ...today.filter((t) => t.service === "ollama" && (ollama || t.requests > 0)),
   ];
   return (
-    <section aria-label="Today" className="mb-9">
-      <h3 className="mb-2.5 font-semibold">Left for today</h3>
+    <section aria-label="Today" className="mb-8">
+      <h3 className="mb-3 font-semibold">Left for today</h3>
       {shown.length > 0 && (
-        <ul className="grid grid-cols-2 gap-2.5 @max-lg:grid-cols-1">
+        <ul className="grid grid-cols-2 gap-3 @max-lg:grid-cols-1">
           {shown.map((t) => (
             <Service key={t.service} today={t} now={now} />
           ))}
@@ -629,8 +632,8 @@ function Year({ rows }: { rows: UsageRow[] }) {
     };
   }, [rows]);
   return (
-    <figure className="mt-9">
-      <figcaption className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4">
+    <figure className="mt-8">
+      <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
         <h3 className="font-semibold">Your year</h3>
         <span className="text-sm text-muted">
           {count(active, "active day")}
@@ -678,12 +681,12 @@ function ModelCards({ rows }: { rows: UsageRow[] }) {
     .sort((a, b) => measures.tokens.of(b.sum) - measures.tokens.of(a.sum));
   const whole = all.reduce((n, m) => n + measures.tokens.of(m.sum), 0) || 1;
   return (
-    <section className="mt-9">
+    <section className="mt-8">
       <h3 className="font-semibold">Models</h3>
-      <p className="mb-2.5 text-muted">
+      <p className="mb-3 text-sm text-muted">
         How they did in your own tasks. A few runs say little about a model.
       </p>
-      <ul aria-label="Models" className="grid grid-cols-2 gap-2.5 @max-lg:grid-cols-1">
+      <ul aria-label="Models" className="grid grid-cols-2 gap-3 @max-lg:grid-cols-1">
         {all.slice(0, 12).map(({ model, sum }) => {
           const r = records.find((r) => r.model === model);
           const id = splitModel(model).service ?? "ollama";
@@ -695,14 +698,16 @@ function ModelCards({ rows }: { rows: UsageRow[] }) {
             ["Speed", speed(sum)],
           ];
           return (
-            <li key={model} className="rounded-lg border border-rule bg-box p-3.5">
+            <li key={model} className="rounded-lg border border-rule bg-box p-4">
               <div className="flex items-center gap-3">
                 <Mark id={id} name={placeOf(model, services)} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium" data-tip={modelName(model)}>
                     {shortName(model, services)}
                   </p>
-                  <p className="truncate text-sm text-muted">{placeOf(model, services)}</p>
+                  <p className="truncate text-sm text-muted" data-tip={placeOf(model, services)}>
+                    {placeOf(model, services)}
+                  </p>
                 </div>
                 <span className="shrink-0 text-right text-sm text-muted tabular-nums">
                   {short(measures.tokens.of(sum))} tokens
@@ -726,9 +731,9 @@ function ModelCards({ rows }: { rows: UsageRow[] }) {
 }
 
 const Share = ({ of }: { of: number }) => (
-  <span aria-hidden="true" className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-fill">
+  <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-fill">
     <span
-      className="block h-full rounded-full bg-track transition-[width] duration-500 ease-glide"
+      className="block h-full rounded-full bg-track"
       style={{ width: `max(4px, ${of * 100}%)` }}
     />
   </span>
@@ -740,16 +745,20 @@ function Shares({ title, all }: { title: string; all: Shared[] }) {
   const top = Math.max(...all.map((a) => a.tokens), 1);
   return (
     <section className="min-w-0">
-      <h3 className="mb-1.5 font-semibold">{title}</h3>
+      <h3 className="mb-2 font-semibold">{title}</h3>
       <ul aria-label={title}>
         {all.slice(0, 6).map((a) => {
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate">{a.name}</span>
+                <span className="min-w-0 truncate" data-tip={a.name}>
+                  {a.name}
+                </span>
                 <span className="shrink-0 text-sm text-muted tabular-nums">{short(a.tokens)}</span>
               </span>
-              <span className="mt-0.5 block truncate text-sm text-muted">{a.note}</span>
+              <span className="mt-0.5 block truncate text-sm text-muted" data-tip={a.note}>
+                {a.note}
+              </span>
               <span className="-mt-1 block">
                 <Share of={a.tokens / top} />
               </span>
@@ -761,7 +770,7 @@ function Shares({ title, all }: { title: string; all: Shared[] }) {
                 <button
                   type="button"
                   onClick={a.open}
-                  className="-mx-2 block w-[calc(100%+16px)] rounded-md p-2 text-left transition-colors hover:bg-hover"
+                  className="-mx-2 block w-[calc(100%+16px)] rounded-md p-2 text-left answers"
                 >
                   {body}
                 </button>

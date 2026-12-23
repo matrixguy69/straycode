@@ -1,16 +1,14 @@
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { api, type Connector, type ConnectorTool, toAppError } from "../lib/api";
 import { CATALOG, GROUPS, isOnline, type Preset } from "../lib/connectorCatalog";
 import { ask, notify } from "../state/actions";
 import { useApp } from "../state/store";
 import { Mark } from "./Mark";
-import { Group, matchesQuery, Query, Row } from "./settingsUi";
-import { Button, IconButton, Switch } from "./ui";
+import { field, Group, matchesQuery, Query, Row, SearchField } from "./settingsUi";
+import { Button, Switch } from "./ui";
 
 const fail = (e: unknown) => notify(toAppError(e).message, "error");
-const field =
-  "w-full rounded-md border border-edge/60 bg-stage px-3 py-2 select-text placeholder:text-muted hover:border-edge focus-visible:border-edge";
 
 /** What a connector offers, once it was tried. */
 function Tried({ result }: { result: ConnectorTool[] | string }) {
@@ -22,7 +20,9 @@ function Tried({ result }: { result: ConnectorTool[] | string }) {
       {result.map((t) => (
         <li key={t.name} className="flex gap-2">
           <span className="shrink-0 font-mono">{t.name}</span>
-          <span className="min-w-0 truncate text-muted">{t.description}</span>
+          <span className="min-w-0 truncate text-muted" data-tip={t.description}>
+            {t.description}
+          </span>
         </li>
       ))}
     </ul>
@@ -86,7 +86,7 @@ function One({ c, reload }: { c: Connector; reload: () => void }) {
         <Mark id={CATALOG.find((p) => p.name === c.name)?.id ?? "mcp"} name={c.name} />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{c.name}</p>
-          <p className="truncate font-mono text-sm text-muted">
+          <p className="truncate font-mono text-sm text-muted" data-tip={c.command}>
             {c.online ? host(c.command) : c.command}
           </p>
           {c.signed_in && <p className="text-sm text-muted">Signed in</p>}
@@ -94,10 +94,11 @@ function One({ c, reload }: { c: Connector; reload: () => void }) {
         </div>
         <Button
           kind="quiet"
-          disabled={trying || project === undefined || !c.enabled}
+          busy={trying}
+          disabled={project === undefined || !c.enabled}
           onClick={tryOut}
         >
-          {trying ? "Starting…" : "Try it"}
+          Try it
         </Button>
         {c.online && !signing && (c.signed_in || typeof tried === "string") && (
           <Button kind="quiet" onClick={signIn}>
@@ -176,17 +177,23 @@ function Ready({
           <Mark id={p.id} name={p.name} />
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="flex items-center gap-2">
-              <span className="min-w-0 truncate font-medium">{p.name}</span>
+              <span className="min-w-0 truncate font-medium" data-tip={p.name}>
+                {p.name}
+              </span>
               <ChevronDown
-                size={14}
+                size={16}
+                strokeWidth={1.75}
                 aria-hidden="true"
                 className={`ml-auto shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
               />
             </span>
-            <span className={`text-sm text-pretty text-muted ${open ? "" : "line-clamp-2"}`}>
+            <span
+              className={`text-sm text-pretty text-muted ${open ? "" : "line-clamp-2"}`}
+              data-tip={open ? undefined : p.does}
+            >
               {p.does}
             </span>
-            <span className="mt-1.5 flex flex-wrap gap-1">
+            <span className="mt-2 flex flex-wrap gap-1">
               <Tag>{p.needs ?? (p.signIn ? "Sign in" : p.key ? "Online" : "Works at once")}</Tag>
               {p.key && <Tag>Needs a key</Tag>}
               {!p.online && <Tag>Stays on this PC</Tag>}
@@ -225,14 +232,14 @@ function Ready({
                   spellCheck={false}
                   autoComplete="off"
                   onChange={(e) => setKey(e.target.value)}
-                  className={`${field} font-mono [-webkit-text-security:disc]`}
+                  className={`${field} h-8 font-mono [-webkit-text-security:disc]`}
                 />
               </label>
             )}
             {busy && p.signIn && <Waiting name={p.name} />}
             <div className="flex justify-end">
-              <Button kind="primary" disabled={busy || (!!p.key && !key.trim())} onClick={add}>
-                {busy ? (p.signIn ? "Waiting…" : "Adding…") : p.signIn ? "Sign in and add" : "Add"}
+              <Button kind="primary" busy={busy} disabled={!!p.key && !key.trim()} onClick={add}>
+                {p.signIn ? "Sign in and add" : "Add"}
               </Button>
             </div>
           </div>
@@ -276,33 +283,23 @@ function Shop({ all, added }: { all: Connector[]; added: () => void }) {
   );
   if (outer && !found.length) return null;
   return (
-    <section className="@container mb-9">
-      <div className="sticky -top-9 z-10 -mx-1 mb-3 grid gap-2.5 bg-stage px-1 pt-3 pb-2">
+    <section className="@container mb-8">
+      <div className="sticky -top-8 z-10 -mx-1 mb-3 grid gap-3 bg-stage px-1 pt-3 pb-2">
         <h3 className="font-semibold">Ready to add</h3>
-        <label className="flex h-9 items-center gap-2.5 rounded-md border border-rule bg-box px-3 transition-colors focus-within:border-edge hover:border-edge">
-          <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
-          <input
-            aria-label="Search connectors"
-            value={typed}
-            spellCheck={false}
-            placeholder={`Search ${left.length} connectors`}
-            onChange={(e) => setTyped(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted"
-          />
-          {typed && (
-            <IconButton label="Clear" className="-mr-1.5 size-6" onClick={() => setTyped("")}>
-              <X size={13} />
-            </IconButton>
-          )}
-        </label>
-        <div role="group" aria-label="Kind of connector" className="flex flex-wrap gap-1">
+        <SearchField
+          label="Search connectors"
+          placeholder={`Search ${left.length} connectors`}
+          value={typed}
+          onChange={setTyped}
+        />
+        <div role="group" aria-label="Kind of connector" className="slides flex flex-wrap gap-1">
           {CHIPS.map((g) => (
             <button
               key={g.id}
               type="button"
               aria-pressed={group === g.id}
               onClick={() => setGroup(g.id)}
-              className="h-7 rounded-md px-2.5 text-sm text-muted transition-[color,background-color,transform] hover:bg-hover hover:text-text active:scale-[0.97] aria-pressed:bg-fill aria-pressed:text-text"
+              className="h-8 rounded-md px-3 text-sm text-muted answers hover:text-text active:scale-[0.97] aria-pressed:bg-raised aria-pressed:text-text"
             >
               {g.label}
             </button>
@@ -311,7 +308,7 @@ function Shop({ all, added }: { all: Connector[]; added: () => void }) {
       </div>
       <ul
         aria-label="Connectors ready to add"
-        className="grid grid-cols-2 items-start gap-2.5 @max-lg:grid-cols-1"
+        className="grid grid-cols-2 items-start gap-3 @max-lg:grid-cols-1"
       >
         {found.map((p) => (
           <Ready
@@ -399,7 +396,7 @@ export function ConnectorsPage() {
               maxLength={40}
               placeholder="Name, such as Database"
               onChange={(e) => setName(e.target.value)}
-              className={field}
+              className={`${field} h-8`}
             />
             <input
               aria-label="Command"
@@ -407,7 +404,7 @@ export function ConnectorsPage() {
               maxLength={2000}
               placeholder="https://… or the command that starts it"
               onChange={(e) => setCommand(e.target.value)}
-              className={`${field} font-mono text-sm`}
+              className={`${field} h-8 font-mono text-sm`}
             />
             {online && (
               <input
@@ -417,17 +414,13 @@ export function ConnectorsPage() {
                 autoComplete="off"
                 placeholder="Token, only if it gave you one"
                 onChange={(e) => setToken(e.target.value)}
-                className={`${field} font-mono text-sm [-webkit-text-security:disc]`}
+                className={`${field} h-8 font-mono text-sm [-webkit-text-security:disc]`}
               />
             )}
             {busy && online && !token && <Waiting name={name} />}
             <div className="flex justify-end">
-              <Button
-                type="submit"
-                kind="primary"
-                disabled={busy || !name.trim() || !command.trim()}
-              >
-                {busy ? "Adding…" : "Add connector"}
+              <Button type="submit" busy={busy} disabled={!name.trim() || !command.trim()}>
+                Add connector
               </Button>
             </div>
           </form>

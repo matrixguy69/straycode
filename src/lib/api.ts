@@ -371,6 +371,21 @@ export type GitState =
       who: Who | null;
       recent: { id: string; subject: string; author: string; at: number }[];
     };
+interface KnobBase {
+  id: string;
+  name: string;
+}
+/** What the user can change in a game or page by hand, see `knobs.rs`. */
+export type Knob = KnobBase &
+  (
+    | { kind: "range"; min: number; max: number; step: number; value: number }
+    /** Each option is what is written into the file, and what the user reads. */
+    | { kind: "choice"; options: [string, string][]; value: string }
+    | { kind: "colour"; value: string }
+    | { kind: "switch"; value: boolean }
+    | { kind: "text"; max: number; value: string }
+    | { kind: "list"; columns: string[]; max: number; value: string[][] }
+  );
 export type StepBody =
   | { kind: "user"; text: string; pictures?: string[] }
   | { kind: "say"; text: string; cut: boolean }
@@ -592,6 +607,8 @@ export const api = {
   deleteTask: (id: number, task: number) => call<void>("delete_task", { id, task }),
   ollamaStatus: () => call<OllamaStatus>("ollama_status"),
   openOllamaDownload: () => call<void>("open_ollama_download"),
+  openItch: () => call<void>("open_itch"),
+  pcMemory: () => call<{ total: number; gpu: number }>("pc_memory"),
   listFolder: (id: number, path: string) => call<Listing>("list_folder", { id, path }),
   indexFiles: (id: number) => call<{ files: string[]; truncated: boolean }>("index_files", { id }),
   readFile: (id: number, path: string) => call<TextFile>("read_file", { id, path }),
@@ -646,6 +663,33 @@ export const api = {
     call<string>("preview_address", { id, task, page, closed }),
   previewOutside: (id: number, task: number | null, page: string, closed: string[]) =>
     call<void>("preview_outside", { id, task, page, closed }),
+  /** Empty when nothing can be changed by hand. */
+  knobs: (id: number, task: number | null) => call<Knob[]>("knobs", { id, task }),
+  /** Refused while the agent works there, and for a value that does not fit. */
+  setKnob: (id: number, task: number | null, knob: string, value: Knob["value"]) =>
+    call<void>("set_knob", { id, task, knob, value }),
+  /** Before saving: does it load something from the internet, and is all of it in the file? */
+  pageAlone: (id: number, task: number | null, page: string) =>
+    call<{ online: boolean; whole: boolean }>("page_alone", { id, task, page }),
+  /** One file with everything in it, where the user says. Null: they changed their mind. */
+  savePage: (id: number, task: number | null, page: string, badge: boolean) =>
+    call<string | null>("save_page", { id, task, page, badge }),
+  /** The film goes as bytes: as text it would take four times the memory. */
+  saveClip: async (bytes: ArrayBuffer, type: string, name: string): Promise<string | null> => {
+    // Cut by letters, because half a sign can't be written as an address.
+    const short = [...name].slice(0, 100).join("");
+    try {
+      const headers = {
+        "clip-type": encodeURIComponent(type),
+        "clip-name": encodeURIComponent(short),
+      };
+      return await invoke<string | null>("save_clip", bytes, { headers });
+    } catch (e) {
+      throw toAppError(e);
+    }
+  },
+  /** Only for what was saved since the app started. */
+  showSaved: (path: string) => call<void>("show_saved", { path }),
   hurryRun: (task: number) => call<void>("hurry_run", { task }),
   setRunMode: (task: number, mode: AgentMode) => call<void>("set_run_mode", { task, mode }),
   saveOwnCommand: (id: number, when: Moment, command: string) =>

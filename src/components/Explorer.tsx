@@ -85,14 +85,20 @@ function menuFor(row: Row | null): MenuItem[] {
 }
 
 function RowIcon({ row }: { row: Row }) {
-  const shared = { size: 15, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const shared = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
   if (row.kind === "link") return <Link2 {...shared} />;
   if (row.kind === "file") return <FileIcon name={row.name} />;
   return row.open ? <FolderOpen {...shared} /> : <Folder {...shared} />;
 }
 
+function tipIfCut(row: HTMLElement, name: string) {
+  const text = row.querySelector<HTMLElement>("[data-name]");
+  if (text && text.scrollWidth > text.clientWidth) row.dataset.tip = name;
+  else delete row.dataset.tip;
+}
+
 export function ExplorerActions() {
-  const icon = { size: 15, strokeWidth: 1.75 };
+  const icon = { size: 16, strokeWidth: 1.75 };
   return (
     <>
       <IconButton label="Go to file" keys="Mod+P" onClick={() => set({ palette: "files" })}>
@@ -212,26 +218,32 @@ export function Explorer() {
               tabIndex={i === Math.max(0, at) ? 0 : -1}
               onClick={() => activate(row)}
               onContextMenu={(e) => openMenu(e, row)}
-              className={`tree-row relative flex h-[26px] w-full items-center gap-0 rounded-l-md pr-3 pl-1.5 text-left ${
-                open ? "bg-raised" : chosen ? "bg-hover" : "hover:bg-hover"
+              // A name that is cut off is shown whole on hover and on focus.
+              onPointerOver={(e) => tipIfCut(e.currentTarget, row.name)}
+              onFocus={(e) => tipIfCut(e.currentTarget, row.name)}
+              className={`tree-row relative flex h-6 w-full items-center gap-0 rounded-l-md pr-3 pl-1.5 text-left ${
+                open ? "bg-fill" : chosen ? "bg-hover" : "answers"
               }`}
             >
               {Array.from({ length: row.depth }, (_, d) => (
                 <span
                   // biome-ignore lint/suspicious/noArrayIndexKey: guides are identical and never move
                   key={d}
-                  className="ml-[7px] h-full w-[9px] shrink-0 border-l border-rule"
+                  className="ml-2 h-full w-2 shrink-0 border-l border-rule"
                   aria-hidden="true"
                 />
               ))}
               <ChevronRight
-                size={14}
-                className={`mr-0.5 shrink-0 text-muted transition-transform duration-100 ${
+                size={16}
+                strokeWidth={1.75}
+                className={`shrink-0 text-muted transition-transform duration-100 ${
                   row.open ? "rotate-90" : ""
                 } ${row.kind === "folder" ? "" : "invisible"}`}
               />
               <RowIcon row={row} />
-              <span className={`ml-1.5 truncate ${open ? "" : "text-text/80"}`}>{row.name}</span>
+              <span data-name="" className={`ml-1.5 truncate ${open ? "" : "text-text/80"}`}>
+                {row.name}
+              </span>
               <span className="flex-1" />
               {unsaved.includes(row.path) && (
                 <span className="ml-2 size-1.5 shrink-0 rounded-full bg-text">

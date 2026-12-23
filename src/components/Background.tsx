@@ -7,7 +7,7 @@ import { loadPrograms } from "../state/agent";
 import { useApp } from "../state/store";
 import { endProgram, openInBrowser, programState } from "./Programs";
 import { StatusDot } from "./standing";
-import { Button, IconButton, Message } from "./ui";
+import { Button, IconButton, linkStyle, Message } from "./ui";
 
 function Output({ program: p }: { program: Program }) {
   const box = useRef<HTMLPreElement>(null);
@@ -49,7 +49,7 @@ export function Background() {
     return (
       <Message
         role="status"
-        icon={<ScrollText size={22} strokeWidth={1.5} />}
+        icon={<ScrollText size={20} strokeWidth={1.75} />}
         title="Nothing runs in the background"
       >
         <p className="mt-1 text-pretty text-muted">
@@ -68,31 +68,29 @@ export function Background() {
               type="button"
               aria-pressed={p.id === shown.id}
               onClick={() => setPicked(p.id)}
-              className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors hover:bg-hover aria-pressed:bg-raised"
+              className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left answers aria-pressed:bg-fill!"
             >
               <StatusDot kind={p.running ? "on" : p.exit ? "failed" : "quiet"} />
-              <span className="min-w-0 flex-1 truncate font-mono text-sm">{p.command}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-sm" data-tip={p.command}>
+                {p.command}
+              </span>
               <span className="shrink-0 text-sm text-muted">{programState(p)}</span>
             </button>
             {!p.running && (
               <IconButton label={`Remove ${p.command}`} onClick={() => endProgram(p.id)}>
-                <X size={13} />
+                <X size={16} strokeWidth={1.75} />
               </IconButton>
             )}
           </li>
         ))}
       </ul>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-5 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-5 py-2">
         <p className="min-w-44 flex-1 truncate text-sm text-muted">
           Started {agoText(shown.started)}
           {task && (
             <>
               {" in "}
-              <button
-                type="button"
-                onClick={() => openTask(task.id)}
-                className="link rounded-sm text-text"
-              >
+              <button type="button" onClick={() => openTask(task.id)} className={linkStyle}>
                 {taskName(task)}
               </button>
             </>
@@ -100,7 +98,7 @@ export function Background() {
         </p>
         {shown.running && shown.address && (
           <Button onClick={() => openInBrowser(shown.id)}>
-            <ExternalLink size={14} /> Open in the browser
+            <ExternalLink size={16} strokeWidth={1.75} /> Open in the browser
           </Button>
         )}
         {shown.running && (

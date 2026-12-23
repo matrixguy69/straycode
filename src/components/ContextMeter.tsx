@@ -26,7 +26,7 @@ const AUTOMATIC = 78;
 function Ring({ share }: { share: number }) {
   const around = 2 * Math.PI * 5.5;
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="-rotate-90">
+    <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true" className="-rotate-90">
       <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--edge)" strokeWidth="2" />
       <circle
         cx="7"
@@ -36,7 +36,7 @@ function Ring({ share }: { share: number }) {
         stroke={share >= NEARLY ? "var(--warn)" : "var(--muted)"}
         strokeWidth="2"
         strokeDasharray={`${Math.min(1, share) * around} ${around}`}
-        className="transition-[stroke-dasharray] duration-300"
+        className="transition-[stroke-dasharray] duration-200"
       />
     </svg>
   );
@@ -54,7 +54,7 @@ function LeftToday() {
   return (
     <section aria-label="Free use today" className="border-t border-rule p-4">
       <h3 className="mb-2 font-semibold">Free use today</h3>
-      <ul className="grid gap-2.5">
+      <ul className="grid gap-2">
         {all.map((a) => (
           <li key={a.id} className="grid gap-1">
             <span className="flex justify-between gap-4">
@@ -104,16 +104,16 @@ function Details({ task, run, close }: { task: Task; run: Run; close: () => void
               parts.map(([key, , colour]) => (
                 <div
                   key={key}
-                  className={`h-full transition-[width] duration-300 ${colour}`}
+                  className={`h-full transition-[width] duration-200 ${colour}`}
                   style={{ width: `${(view.parts[key] / run.context) * 100}%` }}
                 />
               ))}
           </div>
           <span className="absolute -top-0.5 h-3 w-px bg-text" style={{ left: `${AUTOMATIC}%` }} />
         </div>
-        <dl className="mt-3.5 grid gap-1.5">
+        <dl className="mt-4 grid gap-1">
           {parts.map(([key, label, colour]) => (
-            <div key={key} className="flex items-center gap-2.5">
+            <div key={key} className="flex items-center gap-2">
               <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${colour}`} />
               <dt className="min-w-0 flex-1 truncate text-muted">{label}</dt>
               <dd className="tabular-nums">{view ? short(view.parts[key]) : ""}</dd>
@@ -141,18 +141,19 @@ function Details({ task, run, close }: { task: Task; run: Run; close: () => void
         </label>
         <div className="flex gap-2">
           <Button
-            kind="primary"
             className="flex-1"
-            disabled={running || making || loose < 200}
+            busy={making}
+            disabled={running || loose < 200}
             onClick={async () => {
               setMaking(true);
               await makeRoom(task.id);
               setMaking(false);
             }}
           >
-            {making ? "Compacting…" : "Compact now"}
+            Compact now
           </Button>
           <Button
+            kind="quiet"
             onClick={() => {
               close();
               set({ modelView: task.id });
@@ -186,7 +187,7 @@ export function ContextMeter({ task, run }: { task: Task; run: Run }) {
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.right - 340, y: box.top - 8 });
         }}
-        className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-sm tabular-nums transition-colors hover:bg-hover hover:text-text aria-expanded:bg-hover aria-expanded:text-text ${share >= NEARLY ? "text-warn" : "text-muted"}`}
+        className={`flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap tabular-nums answers hover:text-text aria-expanded:bg-hover aria-expanded:text-text ${share >= NEARLY ? "text-warn" : "text-muted"}`}
       >
         <Ring share={share} />
         {percent} %

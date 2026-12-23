@@ -29,6 +29,17 @@ export interface Command {
   run: () => unknown;
 }
 
+/** The street, from wherever the user is. */
+const toStreet = () => {
+  set({ view: "agent" });
+  return newChat();
+};
+/** What was made, with its search ready to type in. */
+const toMyThings = () => {
+  set({ view: "library" });
+  setTimeout(() => document.querySelector<HTMLElement>("main input[type=search]")?.focus());
+};
+
 const hasProject = () => hasFolder(get());
 const ready = () => !!get().project;
 const hasTab = () => !!get().active && get().view === "agent" && get().settings.mode !== "task";
@@ -259,6 +270,29 @@ export const commands: Command[] = [
   },
 ];
 
+/**
+ * What is left without "I can code", by the names such a person knows. The keys
+ * are the same; Ctrl K, the search for everything, leads to what was made.
+ */
+const EASY: Record<string, { title: string; run?: () => unknown }> = {
+  "new-task": { title: "Back to the street", run: toStreet },
+  palette: { title: "Search my things", run: toMyThings },
+  starters: { title: "Games to start with" },
+  "zoom-in": { title: "Make everything bigger" },
+  "zoom-out": { title: "Make everything smaller" },
+  "zoom-reset": { title: "Normal size" },
+  theme: { title: "Switch between dark and light" },
+  stop: { title: "Stop the cat" },
+  settings: { title: "Open settings" },
+};
+const easy: Command[] = commands.flatMap((c) => {
+  const own = EASY[c.id];
+  return own ? [{ ...c, ...own }] : [];
+});
+
+/** The commands there are now. */
+export const commandsNow = () => (get().settings.coder ? commands : easy);
+
 /** Everything else belongs to the shell while the terminal has the keyboard. */
 const OVER_TERMINAL = ["terminal", "mode-task", "mode-split", "mode-code"];
 
@@ -272,6 +306,12 @@ export function handleKey(e: KeyboardEvent): boolean {
     return false;
   }
   if (!command) return reload;
+  if (!get().settings.coder) {
+    // The key is still held back: the web view has uses of its own for many.
+    const own = easy.find((c) => c.id === command.id);
+    if (own && !e.repeat && (own.enabled?.() ?? true)) void own.run();
+    return true;
+  }
   if (!e.repeat && (command.enabled?.() ?? true)) void command.run();
   return true;
 }

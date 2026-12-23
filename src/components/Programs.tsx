@@ -38,16 +38,18 @@ function Output({ program: p, done }: { program: Program; done: () => void }) {
       }}
       className="float-in m-auto w-[760px] max-w-[92vw] overflow-hidden rounded-lg border border-rule bg-stage p-0 text-text shadow-float outline-none"
     >
-      <header className="flex items-center gap-3 border-b border-rule py-3 pr-3 pl-5">
+      <header className="flex items-center gap-3 border-b border-rule py-3 pr-3 pl-4">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-mono">{p.command}</h2>
-          <p className="text-muted">
+          <h2 className="truncate font-mono" data-tip={p.command}>
+            {p.command}
+          </h2>
+          <p className="text-sm text-muted">
             {programState(p)}, started {agoText(p.started)}
           </p>
         </div>
         {p.running && p.address && (
           <Button onClick={() => openInBrowser(p.id)}>
-            <ExternalLink size={14} /> Open{" "}
+            <ExternalLink size={16} strokeWidth={1.75} /> Open{" "}
             {p.address.replace(/^https?:\/\//, "").replace(/\/$/, "")}
           </Button>
         )}
@@ -58,16 +60,16 @@ function Output({ program: p, done }: { program: Program; done: () => void }) {
               void endProgram(p.id);
             }}
           >
-            <Square size={11} fill="currentColor" /> Stop
+            <Square size={12} strokeWidth={1.75} fill="currentColor" /> Stop
           </Button>
         )}
         <IconButton label="Close" onClick={done}>
-          <X size={15} />
+          <X size={16} strokeWidth={1.75} />
         </IconButton>
       </header>
       <pre
         ref={box}
-        className="selectable h-[50vh] overflow-auto bg-wing px-5 py-3 font-mono text-sm leading-5 break-words whitespace-pre-wrap"
+        className="selectable h-[50vh] overflow-auto bg-wing px-4 py-3 font-mono text-sm leading-5 break-words whitespace-pre-wrap"
       >
         {p.output.trim() || "No output yet"}
       </pre>
@@ -94,26 +96,31 @@ export function Programs() {
     <section aria-label="Running programs" className="shrink-0 border-t border-rule p-2">
       <ul>
         {programs.map((p) => (
-          <li key={p.id} className="group flex h-8 items-center rounded-md pr-1 hover:bg-hover">
+          <li key={p.id} className="group flex h-8 items-center rounded-md pr-1 answers">
             <button
               type="button"
-              data-tip={`${programState(p)}. Click to see its output`}
+              data-tip={`${p.command}. ${programState(p)}. Click to see its output`}
               onClick={() => setShown(p.id)}
-              className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 text-left"
+              className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left"
             >
               <StatusDot kind={p.running ? "on" : p.exit ? "failed" : "quiet"} />
               <span className="truncate font-mono text-sm">{p.command}</span>
             </button>
             {p.running && p.address && (
-              <IconButton label="Open in the browser" onClick={() => openInBrowser(p.id)}>
-                <ExternalLink size={13} />
+              <IconButton label="Open in the browser" small onClick={() => openInBrowser(p.id)}>
+                <ExternalLink size={16} strokeWidth={1.75} />
               </IconButton>
             )}
             <IconButton
               label={p.running ? `Stop ${p.command}` : `Remove ${p.command}`}
+              small
               onClick={() => endProgram(p.id)}
             >
-              {p.running ? <Square size={10} fill="currentColor" /> : <X size={13} />}
+              {p.running ? (
+                <Square size={12} strokeWidth={1.75} fill="currentColor" />
+              ) : (
+                <X size={16} strokeWidth={1.75} />
+              )}
             </IconButton>
           </li>
         ))}

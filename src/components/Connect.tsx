@@ -1,14 +1,12 @@
 import { X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import { api, toAppError } from "../lib/api";
+import { api, type KnownService, toAppError } from "../lib/api";
 import { count } from "../lib/time";
 import { loadServices, notify } from "../state/actions";
 import { set, useApp } from "../state/store";
 import { useModal } from "./Overlays";
-import { Button, IconButton, linkStyle } from "./ui";
-
-const box =
-  "w-full rounded-md border border-rule bg-wing px-3 select-text placeholder:text-muted focus-visible:border-track";
+import { field } from "./settingsUi";
+import { Button, Checkbox, IconButton, linkStyle } from "./ui";
 
 /** Programs that run models on this PC and speak the OpenAI format, at their usual address. */
 const ON_THIS_PC = [
@@ -39,10 +37,130 @@ function Field({
   );
 }
 
+/** What the user says yes to, in the same words wherever a service is connected. */
+const agreement = (k: KnownService) =>
+  `${k.minimum_age ? `I am ${k.minimum_age} or older and` : "I"} accept ${k.name}'s terms${k.access === "paid" ? `, and I know it charges my account for every request` : k.free_trains ? ", and I know that the companies behind its free models may learn from my text" : ""}`;
+
+/** Who may use a service. Its own rule, never softened. */
+const whoMay = (k: KnownService) =>
+  k.minimum_age
+    ? `Only people aged ${k.minimum_age} or older. That is ${k.name}'s own rule, and this app can't change it.`
+    : k.terms_unread
+      ? "We could not read its terms ourselves. Read them before you connect. If you are not an adult, ask a parent or guardian first."
+      : "We found no age limit in its terms. If you are not an adult, ask a parent or guardian first.";
+
+/** What a service means for somebody who does not code: who, what is sent, what it costs. */
+export function PlainFacts({ service: k }: { service: KnownService }) {
+  return (
+    <dl className="grid gap-3 [&_dt]:font-medium [&_dd]:text-pretty [&_dd]:text-muted">
+      <div>
+        <dt>Who may use it</dt>
+        <dd>{whoMay(k)}</dd>
+      </div>
+      <div>
+        <dt>What is sent</dt>
+        <dd>
+          What you write, the pictures you add and what is in your game go to {k.name}
+          {k.country ? ` (${k.country})` : ""}.{" "}
+          {k.free_trains
+            ? "The companies behind it may keep that and learn from it, so write nothing private."
+            : k.id === "openrouter"
+              ? "The company that does the thinking may have rules of its own, and may learn from it."
+              : k.data_notice}
+        </dd>
+      </div>
+      <div>
+        <dt>What it costs</dt>
+        <dd>
+          {k.access === "paid"
+            ? "It charges your account there for everything the cat thinks about."
+            : `Nothing. Free use is limited${k.id === "kilo" ? `, and ${k.name} doesn't say how much` : ""}: when it is used up, you wait or choose another way.`}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/**
+ * The yes to the terms and the age. It is never ticked before the user does it,
+ * and the core refuses without it.
+ */
+export function Consent({
+  service: k,
+  agreed,
+  setAgreed,
+  training,
+  setTraining,
+  openTerms,
+}: {
+  service: KnownService;
+  agreed: boolean;
+  setAgreed: (yes: boolean) => void;
+  training: boolean;
+  setTraining: (yes: boolean) => void;
+  openTerms: () => void;
+}) {
+  const id = useId();
+  const coder = useApp((s) => s.settings.coder);
+  return (
+    <>
+      <label htmlFor={`${id}-agree`} className="flex gap-2">
+        <Checkbox
+          id={`${id}-agree`}
+          checked={agreed}
+          onChange={(e) => setAgreed(e.target.checked)}
+        />
+        <span>{agreement(k)}</span>
+      </label>
+      <button
+        type="button"
+        className={`${linkStyle} ml-7 justify-self-start text-sm`}
+        onClick={openTerms}
+      >
+        Read the terms
+      </button>
+      {k.id === "openrouter" && (
+        <label htmlFor={`${id}-training`} className="mt-1 flex gap-2 border-t border-rule pt-3">
+          <Checkbox
+            id={`${id}-training`}
+            checked={training}
+            onChange={(e) => setTraining(e.target.checked)}
+          />
+          <span>
+            Allow companies that may learn from my text
+            <span className="block text-sm text-pretty text-muted">
+              {coder
+                ? "Most free models need this: the companies that run them may keep or learn from what the agent sends. Off: only those that don't, so few free models answer. You can change it later in Settings."
+                : "Most of the free ones need this: the companies behind them may keep what is sent and learn from it. Off: only those that don't, so the cat may often find nothing free. You can change it later in Settings."}
+            </span>
+          </span>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** Connects a service that answers without a key. The yes is asked for before. */
+export const connectWithoutKey = (id: string, agreed: boolean) =>
+  api.connectService({
+    id,
+    name: "",
+    address: "",
+    account: "",
+    key: "",
+    headers: "",
+    models: "",
+    context: null,
+    agreed,
+    paid: false,
+    training: false,
+  });
+
 /** Sets up a service: what it means first, then the key, then a real test. */
 export function Connect({ id }: { id: string }) {
   const ref = useModal();
   const services = useApp((s) => s.services);
+  const coder = useApp((s) => s.settings.coder);
   const before = services?.connected.find((s) => s.id === id);
   /** A service the app knows. Otherwise the user enters everything. */
   const facts = services?.known.find((k) => k.id === id);
@@ -95,7 +213,11 @@ export function Connect({ id }: { id: string }) {
         training,
       });
       await loadServices();
-      notify(`${done.name} is connected, with ${count(done.models.length, "model")}`);
+      notify(
+        coder
+          ? `${done.name} is connected, with ${count(done.models.length, "model")}`
+          : `${done.name} is connected`,
+      );
       close();
     } catch (e) {
       setProblem(toAppError(e).message);
@@ -104,6 +226,8 @@ export function Connect({ id }: { id: string }) {
   };
   /** OpenRouter has its own sign-in for apps: no key to copy. */
   const canSignIn = facts?.id === "openrouter" && !before;
+  /** For people who do not code the sign-in is the one way, until they paste a key. */
+  const onlySignIn = canSignIn && !coder && !key.trim();
   const [waiting, setWaiting] = useState(false);
   const signIn = async () => {
     setWaiting(true);
@@ -111,7 +235,11 @@ export function Connect({ id }: { id: string }) {
     try {
       const done = await api.signInOpenRouter(agreed, training);
       await loadServices();
-      notify(`${done.name} is connected, with ${count(done.models.length, "model")}`);
+      notify(
+        coder
+          ? `${done.name} is connected, with ${count(done.models.length, "model")}`
+          : `${done.name} is connected`,
+      );
       close();
     } catch (e) {
       const error = toAppError(e);
@@ -122,6 +250,43 @@ export function Connect({ id }: { id: string }) {
   const link = linkStyle;
   const page = (terms: boolean) => () =>
     api.openServicePage(id, terms).catch((e) => setProblem(toAppError(e).message));
+  const keyField = (
+    <Field
+      label={
+        local
+          ? "Key, if it needs one"
+          : canSignIn
+            ? "Or paste a key"
+            : facts?.key_optional
+              ? "Key, only for paid models or an account of your own"
+              : "Your key"
+      }
+      hint={
+        <>
+          {keeps && "Leave it empty to keep the saved one. "}
+          {facts && (
+            <>
+              <button type="button" className={link} onClick={page(false)}>
+                Get a key at {facts.name}
+              </button>
+              {". "}
+            </>
+          )}
+          Windows encrypts it for your account on this PC. It is never shown again.
+        </>
+      }
+    >
+      <input
+        aria-label="Key"
+        value={key}
+        spellCheck={false}
+        // Not a password field: the web view would offer to remember it.
+        autoComplete="off"
+        onChange={(e) => setKey(e.target.value)}
+        className={`${field} h-8 font-mono text-sm [-webkit-text-security:disc]`}
+      />
+    </Field>
+  );
 
   return (
     <dialog
@@ -141,17 +306,22 @@ export function Connect({ id }: { id: string }) {
           void connect();
         }}
       >
-        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-rule pr-3 pl-5">
-          <h2 id={`${ids}-title`} className="min-w-0 flex-1 truncate text-md font-semibold">
+        <header className="flex min-h-12 shrink-0 items-center gap-3 border-b border-rule pr-3 pl-4">
+          <h2
+            id={`${ids}-title`}
+            className="min-w-0 flex-1 truncate text-md font-semibold"
+            data-tip={title}
+          >
             {title}
           </h2>
           <IconButton label="Close" onClick={close}>
-            <X size={15} />
+            <X size={16} strokeWidth={1.75} />
           </IconButton>
         </header>
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-5">
-          {facts && (
-            <dl className="grid gap-2.5 [&_dt]:font-medium [&_dd]:text-pretty [&_dd]:text-muted">
+        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4">
+          {facts && !coder && <PlainFacts service={facts} />}
+          {facts && coder && (
+            <dl className="grid gap-3 [&_dt]:font-medium [&_dd]:text-pretty [&_dd]:text-muted">
               <div>
                 <dt>What it is</dt>
                 <dd>{facts.summary}</dd>
@@ -162,13 +332,7 @@ export function Connect({ id }: { id: string }) {
               </div>
               <div>
                 <dt>Who may use it</dt>
-                <dd>
-                  {facts.minimum_age
-                    ? `Only people aged ${facts.minimum_age} or older. That is ${facts.name}'s own rule, and this app can't change it.`
-                    : facts.terms_unread
-                      ? "We could not read its terms ourselves. Read them before you connect. If you are not an adult, ask a parent or guardian first."
-                      : "We found no age limit in its terms. If you are not an adult, ask a parent or guardian first."}
-                </dd>
+                <dd>{whoMay(facts)}</dd>
               </div>
               <div>
                 <dt>What happens to your text</dt>
@@ -181,7 +345,7 @@ export function Connect({ id }: { id: string }) {
             </dl>
           )}
           {!facts && !before && (
-            <div className="grid gap-1.5">
+            <div className="grid gap-2">
               <span>On this PC</span>
               <div className="flex flex-wrap gap-2">
                 {ON_THIS_PC.map((p) => (
@@ -212,7 +376,7 @@ export function Connect({ id }: { id: string }) {
                   maxLength={40}
                   placeholder="LM Studio"
                   onChange={(e) => setName(e.target.value)}
-                  className={`${box} h-9`}
+                  className={`${field} h-8`}
                 />
               </Field>
               <Field
@@ -226,7 +390,7 @@ export function Connect({ id }: { id: string }) {
                   autoComplete="off"
                   placeholder="http://localhost:1234/v1"
                   onChange={(e) => setAddress(e.target.value)}
-                  className={`${box} h-9 font-mono text-sm`}
+                  className={`${field} h-8 font-mono text-sm`}
                 />
               </Field>
             </>
@@ -242,60 +406,41 @@ export function Connect({ id }: { id: string }) {
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(e) => setAccount(e.target.value)}
-                className={`${box} h-9 font-mono text-sm`}
+                className={`${field} h-8 font-mono text-sm`}
               />
             </Field>
           )}
           {canSignIn && (
-            <div className="grid gap-2 rounded-md border border-rule p-3">
+            <div
+              className={`grid gap-2 ${coder ? "rounded-md border border-rule p-3" : "order-1"}`}
+            >
               <div className="flex flex-wrap items-center gap-2">
-                <Button kind="primary" disabled={!agreed || waiting || busy} onClick={signIn}>
-                  {waiting ? "Waiting for your browser…" : "Sign in with OpenRouter"}
+                <Button
+                  kind={key.trim() ? "plain" : "primary"}
+                  busy={waiting}
+                  disabled={!agreed || busy}
+                  onClick={signIn}
+                >
+                  Sign in with OpenRouter
                 </Button>
                 {waiting && <Button onClick={() => api.cancelSignIn()}>Cancel</Button>}
               </div>
               <p className="text-sm text-pretty text-muted">
                 {agreed
                   ? "Opens OpenRouter in your browser. Sign in, or make a free account, and allow this app. Then come back here. No key to copy."
-                  : "Tick the box below first. Then this opens OpenRouter in your browser: sign in or make a free account, and you're done."}
+                  : `Tick the box ${coder ? "below" : "above"} first. Then this opens OpenRouter in your browser: sign in or make a free account, and you're done.`}
               </p>
             </div>
           )}
-          <Field
-            label={
-              local
-                ? "Key, if it needs one"
-                : canSignIn
-                  ? "Or paste a key"
-                  : facts?.key_optional
-                    ? "Key, only for paid models or an account of your own"
-                    : "Your key"
-            }
-            hint={
-              <>
-                {keeps && "Leave it empty to keep the saved one. "}
-                {facts && (
-                  <>
-                    <button type="button" className={link} onClick={page(false)}>
-                      Get a key at {facts.name}
-                    </button>
-                    {". "}
-                  </>
-                )}
-                Windows encrypts it for your account on this PC. It is never shown again.
-              </>
-            }
-          >
-            <input
-              aria-label="Key"
-              value={key}
-              spellCheck={false}
-              // Not a password field: the web view would offer to remember it.
-              autoComplete="off"
-              onChange={(e) => setKey(e.target.value)}
-              className={`${box} h-9 font-mono text-sm [-webkit-text-security:disc]`}
-            />
-          </Field>
+          {/* Without "I can code" a key nobody needs would only frighten. */}
+          {!coder && (facts?.key_optional || canSignIn) && !before ? (
+            <details className="order-2">
+              <summary className="text-muted hover:text-text">I have a key of my own</summary>
+              <div className="mt-3">{keyField}</div>
+            </details>
+          ) : (
+            keyField
+          )}
           {!facts && (
             <details>
               <summary className="text-muted hover:text-text">More, if it is needed</summary>
@@ -310,7 +455,7 @@ export function Connect({ id }: { id: string }) {
                     spellCheck={false}
                     value={models}
                     onChange={(e) => setModels(e.target.value)}
-                    className={`${box} py-2 font-mono text-sm`}
+                    className={`${field} py-2 font-mono text-sm`}
                   />
                 </Field>
                 <Field
@@ -323,7 +468,7 @@ export function Connect({ id }: { id: string }) {
                     placeholder="32768"
                     value={context}
                     onChange={(e) => setContext(e.target.value.replace(/\D/g, ""))}
-                    className={`${box} h-9`}
+                    className={`${field} h-8`}
                   />
                 </Field>
                 <Field
@@ -337,7 +482,7 @@ export function Connect({ id }: { id: string }) {
                     autoComplete="off"
                     value={headers}
                     onChange={(e) => setHeaders(e.target.value)}
-                    className={`${box} py-2 font-mono text-sm`}
+                    className={`${field} py-2 font-mono text-sm`}
                   />
                 </Field>
               </div>
@@ -347,66 +492,56 @@ export function Connect({ id }: { id: string }) {
             <div className="grid gap-2 rounded-md border border-rule p-3">
               {!facts && (
                 <p className="text-pretty text-muted">
-                  Your messages, the files the agent reads and the output of commands go to this
-                  service. It may cost money, and many services have an age limit. The app does not
-                  know its rules, so read them first.
+                  {coder
+                    ? "Your messages, the files the agent reads and the output of commands go to this service."
+                    : "What you write and what is in your game go to this service."}{" "}
+                  It may cost money, and many services have an age limit. The app does not know its
+                  rules, so read them first.
                 </p>
               )}
-              <label className="flex gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  className="mt-0.5 shrink-0 accent-text"
+              {facts ? (
+                <Consent
+                  service={facts}
+                  agreed={agreed}
+                  setAgreed={setAgreed}
+                  training={training}
+                  setTraining={setTraining}
+                  openTerms={page(true)}
                 />
-                <span>
-                  {facts
-                    ? `${facts.minimum_age ? `I am ${facts.minimum_age} or older and` : "I"} accept ${facts.name}'s terms${facts.access === "paid" ? `, and I know it charges my account for every request` : facts.free_trains ? ", and I know that the companies behind its free models may learn from my text" : ""}`
-                    : "I have read its terms, and they allow me to use it"}
-                </span>
-              </label>
-              {facts && (
-                <button
-                  type="button"
-                  className={`${link} ml-[23px] justify-self-start text-sm`}
-                  onClick={page(true)}
-                >
-                  Read the terms
-                </button>
-              )}
-              {facts?.id === "openrouter" && (
-                <label className="mt-1 flex gap-2.5 border-t border-rule pt-3">
-                  <input
-                    type="checkbox"
-                    checked={training}
-                    onChange={(e) => setTraining(e.target.checked)}
-                    className="mt-0.5 shrink-0 accent-text"
+              ) : (
+                <label htmlFor={`${ids}-agree`} className="flex gap-2">
+                  <Checkbox
+                    id={`${ids}-agree`}
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
                   />
-                  <span>
-                    Allow companies that may learn from my text
-                    <span className="block text-sm text-pretty text-muted">
-                      Most free models need this: the companies that run them may keep or learn from
-                      what the agent sends. Off: only those that don't, so few free models answer.
-                      You can change it later in Settings.
-                    </span>
-                  </span>
+                  <span>I have read its terms, and they allow me to use it</span>
                 </label>
               )}
             </div>
           )}
         </div>
-        <footer className="grid shrink-0 gap-3 border-t border-rule p-5">
+        <footer
+          className={`grid shrink-0 gap-3 border-t border-rule p-4 ${onlySignIn && !problem ? "hidden" : ""}`}
+        >
           {problem && (
             <p role="alert" className="selectable break-words text-danger">
               {problem}
             </p>
           )}
-          <div className="flex items-center gap-3">
+          <div className={onlySignIn ? "hidden" : "flex items-center gap-3"}>
             <p className="min-w-0 flex-1 text-sm text-muted">
-              Tests the connection and reads the list of models. Nothing of your project is sent.
+              {coder
+                ? "Tests the connection and reads the list of models. Nothing of your project is sent."
+                : "First it only tries whether the service answers. Nothing you made is sent for that."}
             </p>
-            <Button kind="primary" type="submit" disabled={!can}>
-              {busy ? "Testing…" : before ? "Test and save" : "Connect"}
+            <Button
+              kind={canSignIn && !key.trim() ? "plain" : "primary"}
+              type="submit"
+              busy={busy}
+              disabled={!can}
+            >
+              {before ? "Test and save" : "Connect"}
             </Button>
           </div>
         </footer>

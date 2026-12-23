@@ -59,7 +59,7 @@ function TaskRow({ at: project, task, on, unread, deep = false }: TaskRowProps) 
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
   const here = useApp((s) => s.project?.id === project);
-  const icon = { size: 14, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const icon = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
   const short = useApp((s) => s.settings.taskRows === "one");
   // Keeps the row in view when tasks are switched from the keyboard.
   useEffect(() => {
@@ -82,20 +82,25 @@ function TaskRow({ at: project, task, on, unread, deep = false }: TaskRowProps) 
           e.dataTransfer.effectAllowed = "move";
         }}
         aria-current={on ? "page" : undefined}
-        data-tip={short ? `${text}, ${ago(task.updated)}` : undefined}
+        data-tip={short ? `${taskName(task)}, ${text}, ${ago(task.updated)}` : taskName(task)}
         onClick={(e) => (e.altKey && here ? openBeside(task.id) : openAnywhere(project, task.id))}
-        className={`flex w-full items-center gap-2 rounded-md pr-2.5 text-left transition-colors ${deep ? "pl-[34px]" : "pl-2.5"} ${short ? "h-[30px]" : "py-1"} ${
-          on ? "bg-raised" : shown ? "bg-raised/50 hover:bg-hover" : "hover:bg-hover"
+        className={`flex w-full items-center gap-2 rounded-md pr-2 text-left ${deep ? "pl-[34px]" : "pl-2.5"} ${short ? "h-8" : "py-1"} ${
+          on ? "bg-fill" : shown ? "bg-raised/50 answers" : "answers"
         }`}
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span
-              className={`min-w-0 truncate ${unread ? "font-semibold" : on ? "font-medium" : ""}`}
-            >
+            <span className={`min-w-0 truncate ${unread ? "font-semibold" : ""}`}>
               {taskName(task)}
             </span>
-            {task.pinned && <Pin size={11} className="shrink-0 text-muted" aria-label="Pinned" />}
+            {task.pinned && (
+              <Pin
+                size={12}
+                strokeWidth={1.75}
+                className="shrink-0 text-muted"
+                aria-label="Pinned"
+              />
+            )}
           </span>
           <span
             className={`text-sm ${
@@ -132,11 +137,12 @@ function TaskRow({ at: project, task, on, unread, deep = false }: TaskRowProps) 
         aria-haspopup="menu"
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          setAt({ x: box.left, y: box.bottom + 2 });
+          setAt({ x: box.left, y: box.bottom + 4 });
         }}
-        className="absolute top-1/2 right-1 size-6! -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+        small
+        className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
       >
-        <Ellipsis size={14} />
+        <Ellipsis size={16} strokeWidth={1.75} />
       </IconButton>
       {at && (
         <Menu
@@ -175,7 +181,7 @@ function TaskRow({ at: project, task, on, unread, deep = false }: TaskRowProps) 
               label: "Delete chat",
               danger: true,
               separated: true,
-              icon: <Trash2 size={14} strokeWidth={1.75} className="shrink-0" />,
+              icon: <Trash2 size={16} strokeWidth={1.75} className="shrink-0" />,
               run: () => deleteTask(task, project),
             },
           ]}
@@ -203,13 +209,12 @@ function Places() {
   const here = ollama?.state === "running" ? ollama.models.filter((m) => !m.remote).length : 0;
   const local = `${here} ${here === 1 ? "model" : "models"}`;
   const connected = (services?.connected ?? []).filter((c) => !c.local).slice(0, 3);
-  const row =
-    "flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm transition-colors hover:bg-hover";
+  const row = "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm answers";
   return (
     <section aria-label="Where models run" className="shrink-0 border-t border-rule p-2">
       {!here && !connected.length && services && ollama && (
         <button type="button" onClick={() => set({ connecting: "kilo" })} className={row}>
-          <Sparkles size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <Sparkles size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
           Get a free model
         </button>
       )}
@@ -221,7 +226,7 @@ function Places() {
           onClick={openModels}
           className={row}
         >
-          <Cpu size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <Cpu size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">Ollama</span>
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-added" />
           <span className="shrink-0 text-muted tabular-nums">{local}</span>
@@ -236,12 +241,12 @@ function Places() {
             aria-label={`${c.name}: ${meter ? leftText(meter) : "connected"}`}
             data-tip="Free use today"
             onClick={() => set({ view: "settings", settingsPage: "usage" })}
-            className={`${row} ${meter ? "h-auto flex-wrap gap-y-1 py-1.5" : ""}`}
+            className={`${row} ${meter ? "h-auto min-h-8 flex-wrap gap-y-1 py-1" : ""}`}
           >
             {hasLogo(c.id) ? (
-              <LogoOf id={c.id} size={14} />
+              <LogoOf id={c.id} size={16} />
             ) : (
-              <Cloud size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
+              <Cloud size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
             )}
             <span className="min-w-0 flex-1 truncate">{c.name}</span>
             <span className="shrink-0 text-muted tabular-nums">
@@ -260,7 +265,14 @@ function Places() {
 }
 
 const row =
-  "flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors hover:bg-hover aria-[current=page]:bg-raised";
+  "group flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left answers aria-[current=page]:bg-fill!";
+
+/** The keys for a row, shown only when the mouse or the keyboard is there. */
+const Hint = ({ keys }: { keys: string }) => (
+  <span className="inline-flex opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+    <Keys keys={keys} />
+  </span>
+);
 
 /** A place in the app. */
 function Place({ icon: Icon, label, keys, on, onClick }: PlaceProps) {
@@ -269,12 +281,13 @@ function Place({ icon: Icon, label, keys, on, onClick }: PlaceProps) {
       type="button"
       aria-label={label}
       aria-current={on ? "page" : undefined}
+      aria-keyshortcuts={keys?.replace("Mod", "Control")}
       onClick={onClick}
       className={row}
     >
-      <Icon size={15} strokeWidth={1.75} className="shrink-0 text-muted" />
+      <Icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {keys && <Keys keys={keys} />}
+      {keys && <Hint keys={keys} />}
     </button>
   );
 }
@@ -327,26 +340,21 @@ export function Rail() {
           keys={keys}
           aria-current={on ? "page" : undefined}
           onClick={onClick}
-          className="size-8! aria-[current=page]:bg-raised aria-[current=page]:text-text"
+          className="aria-[current=page]:bg-fill! aria-[current=page]:text-text"
         >
-          <Icon size={15} strokeWidth={1.75} />
+          <Icon size={16} strokeWidth={1.75} />
         </IconButton>
       ))}
       <span className="flex-1" />
-      <IconButton
-        label="Settings"
-        keys="Mod+,"
-        onClick={() => set({ view: "settings" })}
-        className="size-8!"
-      >
-        <Settings size={15} strokeWidth={1.75} />
+      <IconButton label="Settings" keys="Mod+," onClick={() => set({ view: "settings" })}>
+        <Settings size={16} strokeWidth={1.75} />
       </IconButton>
     </nav>
   );
 }
 
 const Heading = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <h3 className="flex h-7 items-center gap-1 pl-2.5 text-xs text-muted">
+  <h3 className="flex h-8 items-center gap-1 pr-1 pl-2.5 text-xs text-muted">
     <span className="min-w-0 flex-1">{title}</span>
     {children}
   </h3>
@@ -362,7 +370,7 @@ function More({ hidden, show }: { hidden: number; show: () => void }) {
     <button
       type="button"
       onClick={show}
-      className="h-7 w-full rounded-md px-2.5 text-left text-sm text-muted transition-colors hover:bg-hover hover:text-text"
+      className="h-8 w-full rounded-md px-2.5 text-left text-sm text-muted answers hover:text-text"
     >
       Show {hidden} more
     </button>
@@ -372,7 +380,7 @@ function More({ hidden, show }: { hidden: number; show: () => void }) {
 type Row = (e: Anywhere, deep?: boolean) => ReactNode;
 
 /** A project with its conversations, folded like a folder. */
-function ProjectFolder({ project, chats, above, row: show }: ProjectFolderProps) {
+function ProjectFolder({ project, chats, row: show }: ProjectFolderProps) {
   const here = useApp((s) => s.project?.id === project.id);
   const open = useApp((s) => s.unfolded[project.id] ?? here);
   const [all, setAll] = useState(false);
@@ -390,12 +398,13 @@ function ProjectFolder({ project, chats, above, row: show }: ProjectFolderProps)
           aria-expanded={open}
           data-tip={project.available ? project.path : "Folder not found"}
           onClick={choose}
-          className={`${row} ${here ? "font-medium" : ""} ${project.available ? "" : "opacity-50"}`}
+          className={`${row} pr-2 ${project.available ? "" : "opacity-50"}`}
         >
-          <Icon size={15} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <Icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
           <ChevronRight
-            size={13}
+            size={16}
+            strokeWidth={1.75}
             className={`shrink-0 text-muted transition-transform group-hover/folder:invisible ${open ? "rotate-90" : ""}`}
           />
         </button>
@@ -403,17 +412,15 @@ function ProjectFolder({ project, chats, above, row: show }: ProjectFolderProps)
           label={`New chat in ${project.name}`}
           disabled={!project.available}
           onClick={() => (here ? newTask() : openRecent(project.id, true))}
-          className="absolute top-1 right-1 size-6! opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100"
+          small
+          className="absolute top-1 right-1 opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100"
         >
-          <SquarePen size={13} strokeWidth={1.75} />
+          <SquarePen size={16} strokeWidth={1.75} />
         </IconButton>
       </div>
       {open && (
         <ul className="flex flex-col gap-0.5">
           {chats.slice(0, all ? undefined : FEW).map((e) => show(e, true))}
-          {!chats.length && !above && (
-            <li className="py-1 pl-[34px] text-sm text-muted">No chats here yet</li>
-          )}
           {!all && (
             <li className="pl-6">
               <More hidden={chats.length - FEW} show={() => setAll(true)} />
@@ -427,8 +434,6 @@ function ProjectFolder({ project, chats, above, row: show }: ProjectFolderProps)
 interface ProjectFolderProps {
   project: ProjectRow;
   chats: Anywhere[];
-  /** Some of its chats are pinned or wait for the user, so they are further up. */
-  above: boolean;
   row: Row;
 }
 
@@ -503,7 +508,7 @@ export function Sidebar() {
     <div className="flex h-full min-w-0 flex-col bg-wing">
       <nav aria-label="Tasks" className="flex min-h-0 flex-1 flex-col">
         <div className="shrink-0 px-2 pt-2.5">
-          <p className="flex h-9 items-center gap-2.5 px-2.5 pb-1.5">
+          <p className="flex h-10 items-center gap-2 px-2.5 pb-2">
             <Logo size={2} />
             <span className="font-pixel text-3xl leading-none">Straycode</span>
           </p>
@@ -519,52 +524,31 @@ export function Sidebar() {
           {list("Pinned", groups.pinned)}
           <section aria-label="Projects" className="group/projects mt-3">
             <Heading title="Projects">
-              <IconButton
-                label="Open a folder"
-                keys="Mod+O"
-                onClick={pickProject}
-                className="size-6!"
-              >
-                <FolderOpen size={13} strokeWidth={1.75} />
+              <IconButton label="Open a folder" keys="Mod+O" onClick={pickProject} small>
+                <FolderOpen size={16} strokeWidth={1.75} />
               </IconButton>
-              <IconButton label="New project" onClick={startProject} className="size-6!">
-                <FolderPlus size={13} strokeWidth={1.75} />
+              <IconButton label="New project" onClick={startProject} small>
+                <FolderPlus size={16} strokeWidth={1.75} />
               </IconButton>
             </Heading>
             <ul className="flex flex-col gap-0.5">
               {shownProjects.map((p) => (
-                <ProjectFolder
-                  key={p.id}
-                  project={p}
-                  chats={groups.of(p.id)}
-                  above={[...groups.needs, ...groups.pinned].some((e) => e.project === p.id)}
-                  row={show}
-                />
+                <ProjectFolder key={p.id} project={p} chats={groups.of(p.id)} row={show} />
               ))}
             </ul>
-            {!projects.length && (
-              <p className="px-2.5 py-1 text-sm text-pretty text-muted">
-                What you build gets a folder here.
-              </p>
-            )}
             {!allProjects && (
               <More hidden={projects.length - 8} show={() => setAllProjects(true)} />
             )}
           </section>
           <section aria-label="Chats" className="mt-3">
             <Heading title="Chats">
-              <IconButton label="New chat without a folder" onClick={newChat} className="size-6!">
-                <MessageCircle size={13} strokeWidth={1.75} />
+              <IconButton label="New chat without a folder" onClick={newChat} small>
+                <MessageCircle size={16} strokeWidth={1.75} />
               </IconButton>
             </Heading>
             <ul className="flex flex-col gap-0.5">
               {groups.chats.slice(0, allChats ? undefined : MANY_CHATS).map((e) => show(e))}
             </ul>
-            {!groups.chats.length && (
-              <p className="px-2.5 py-1 text-sm text-pretty text-muted">
-                Ask anything. No folder needed.
-              </p>
-            )}
             {!allChats && (
               <More hidden={groups.chats.length - MANY_CHATS} show={() => setAllChats(true)} />
             )}
@@ -578,12 +562,13 @@ export function Sidebar() {
         <button
           type="button"
           aria-label="Settings"
+          aria-keyshortcuts="Control+,"
           onClick={() => set({ view: "settings" })}
           className={row}
         >
-          <Settings size={15} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <Settings size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">Settings</span>
-          <Keys keys="Mod+," />
+          <Hint keys="Mod+," />
         </button>
       </div>
     </div>

@@ -1,9 +1,7 @@
 # Snake
 
-The classic. Eat, grow, don't bite yourself. Works with keys and with a finger.
+Eat, grow, don't bite yourself. Arrow keys, or swipe.
 
-- `index.html`: the page
-- `style.css`: how it looks. The colours are at the top
-- `snake.js`: the game. Size and speed are at the top
+`knobs.js` holds what the app's knobs change, `snake.js` is the game, `style.css` the look of the words.
 
-Ask for a change, for example: walls you can go through, two snakes, or a snake in space.
+Ask for a change, for example two snakes, levels with walls, or a table of best scores.

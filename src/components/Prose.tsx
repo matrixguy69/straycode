@@ -1,9 +1,7 @@
-import { Copy } from "lucide-react";
 import { Fragment, memo, type ReactNode } from "react";
 import { useColours } from "../lib/useColours";
-import { copyText } from "../state/agent";
 import { Pieces } from "./Pieces";
-import { IconButton } from "./ui";
+import { CopyButton } from "./ui";
 
 /** `code` and **bold** inside a line. Everything else stays plain text. */
 function inline(text: string): ReactNode[] {
@@ -16,7 +14,12 @@ function inline(text: string): ReactNode[] {
         </code>
       );
     }
-    return /^\*\*[^*]+\*\*$/.test(part) ? <strong key={key}>{part.slice(2, -2)}</strong> : part;
+    // Bold words can hold code too.
+    return /^\*\*[^*]+\*\*$/.test(part) ? (
+      <strong key={key}>{inline(part.slice(2, -2))}</strong>
+    ) : (
+      part
+    );
   });
 }
 
@@ -89,16 +92,13 @@ const BlockView = memo(
     if (b.kind === "code") {
       return (
         <div className="group/code relative">
-          <pre className="overflow-x-auto rounded-md bg-wing px-3.5 py-2.5 font-mono text-sm leading-5 [font-variant-ligatures:none]">
+          <pre className="overflow-x-auto rounded-md bg-wing px-3 py-2 font-mono text-sm leading-5 [font-variant-ligatures:none]">
             <Code text={b.text} name={b.name} />
           </pre>
-          <IconButton
-            label="Copy code"
-            onClick={() => copyText(b.text)}
-            className="absolute top-1 right-1 bg-wing opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100"
-          >
-            <Copy size={13} strokeWidth={1.75} />
-          </IconButton>
+          {/* It has a ground of its own, because it lies over the code. */}
+          <span className="absolute top-1.5 right-1.5 rounded-md bg-wing opacity-0 transition-opacity duration-120 group-hover/code:opacity-100 focus-within:opacity-100">
+            <CopyButton text={b.text} label="Copy code" small />
+          </span>
         </div>
       );
     }
@@ -106,7 +106,7 @@ const BlockView = memo(
       const List = b.ordered ? "ol" : "ul";
       return (
         <List
-          className={`grid gap-1 pl-5 marker:text-muted ${b.ordered ? "list-decimal" : "list-disc"}`}
+          className={`grid gap-1 pl-6 marker:text-muted ${b.ordered ? "list-decimal" : "list-disc"}`}
         >
           {b.items.map((item, n) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: text only grows at the end

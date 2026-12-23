@@ -419,7 +419,7 @@ fn going_in_circles_and_failing_ends_the_run() {
     let b = bench((0..9).map(|_| same()).collect());
     let run = b.run(Mode::Ask, yes);
     assert_eq!(run.state, RunState::Stuck);
-    assert!(run.note.unwrap().contains("same thing"));
+    assert!(run.note.unwrap().contains("round in circles"));
     let wrong = |i: i32| call("read_file", json!({ "path": format!("no{i}.js") }));
     let b = bench((0..9).map(wrong).collect());
     assert_eq!(b.run(Mode::Ask, yes).state, RunState::Stuck);
@@ -2148,7 +2148,7 @@ fn a_chat_offers_a_project_when_something_is_to_be_built() {
     let mut b = asked("make a snake game", vec![say("Snakes are fun.")]);
     b.chat = true;
     assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
-    assert_eq!(offers(&b), ["snake-game"]);
+    assert_eq!(offers(&b), ["Snake game"]);
     assert!(lock(&b.provider.asked).is_empty());
     // Once is enough: whoever wants to talk about it can.
     b.run_with(
@@ -2165,7 +2165,12 @@ fn a_chat_offers_a_project_when_something_is_to_be_built() {
     );
     b.chat = true;
     assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
-    assert_eq!(offers(&b), ["plants"]);
+    assert_eq!(offers(&b), ["Plants"]);
+    // Without "make", as somebody writes it on the first screen.
+    let mut b = asked("a snake game where the snake is a cat", vec![]);
+    b.chat = true;
+    assert_eq!(b.run(Mode::Edits, no).state, RunState::Done);
+    assert_eq!(offers(&b), ["Snake cat"]);
 }
 
 #[test]
@@ -2257,6 +2262,196 @@ fn edit_page() -> Scripted {
         "write_file",
         json!({ "path": "index.html", "content": "<button onclick=\"purr()\">Pet</button>" }),
     )
+}
+
+/// A page that is written, looked at, and written again. Each entry is what the
+/// app sees after one more try: how many errors, and whether a button is dead.
+/// `None`: the model only says that it is ready and changes nothing.
+fn repaired(tries: &[Option<(usize, bool)>]) -> (Run, usize, Bench) {
+    let mut answers = Vec::new();
+    let mut looks = VecDeque::new();
+    for (i, seen) in tries.iter().enumerate() {
+        if let Some((errors, dead)) = seen {
+            answers.push(call(
+                "write_file",
+                json!({ "path": "index.html", "content": format!("<h1>{i}</h1>") }),
+            ));
+            looks.push_back(looked::Looked {
+                errors: (0..*errors).map(|n| format!("error {i} {n}")).collect(),
+                dead: if *dead { vec!["Go".into()] } else { vec![] },
+                phone: true,
+                ..looked::Looked::default()
+            });
+        }
+        answers.push(say("It works now."));
+    }
+    // Only read when it goes on longer than it should.
+    let many = answers.len();
+    answers.extend((0..3).map(|_| say("Looked over.")));
+    let mut b = asked_page(answers);
+    let looks = Mutex::new(looks);
+    b.eyes = Some(Box::new(move |_| {
+        Ok(lock(&looks).pop_front().expect("one look too many"))
+    }));
+    let run = b.run(Mode::Edits, no);
+    let asked = lock(&b.provider.asked).len();
+    (run, many.abs_diff(asked), b)
+}
+
+#[test]
+fn two_repairs_that_did_not_help_are_the_end() {
+    let twice = "I tried twice and it still doesn't work. You can go back to the last version that worked, or try again another way.";
+    for tries in [
+        // The same again and again, and one that only changes its face.
+        &[Some((1, false)), Some((1, false)), Some((1, false))][..],
+        &[Some((1, false)), Some((2, false)), Some((3, true))],
+        // Broken only by the repair of something small.
+        &[Some((0, true)), Some((1, false)), Some((1, false))],
+        // It says that it works and does nothing.
+        &[Some((1, false)), None, None],
+        &[Some((1, false)), None, Some((1, false))],
+    ] {
+        let (run, off, _) = repaired(tries);
+        assert_eq!(run.state, RunState::Stuck, "{tries:?}");
+        assert_eq!(run.note.as_deref(), Some(twice), "{tries:?}");
+        assert!(twice.contains(STILL_BROKEN));
+        assert_eq!(off, 0, "{tries:?}: stops right there");
+    }
+}
+
+#[test]
+fn a_page_that_gets_better_is_not_given_up() {
+    for tries in [
+        &[Some((1, false)), Some((1, false)), Some((0, false))][..],
+        &[
+            Some((3, false)),
+            Some((3, false)),
+            Some((1, false)),
+            Some((0, false)),
+        ],
+        &[
+            Some((3, false)),
+            Some((2, false)),
+            Some((1, false)),
+            Some((0, false)),
+        ],
+        // What is only not nice never makes a run fail.
+        &[Some((0, true)), Some((0, true)), Some((0, true))],
+        &[
+            Some((1, false)),
+            Some((1, false)),
+            Some((0, true)),
+            Some((0, true)),
+        ],
+    ] {
+        let (run, off, _) = repaired(tries);
+        assert_eq!((run.state, run.note), (RunState::Done, None), "{tries:?}");
+        assert_eq!(off, 0, "{tries:?}");
+    }
+    // Four looks are the most, however well it goes.
+    let (run, off, _) = repaired(&[
+        Some((5, false)),
+        Some((4, false)),
+        Some((3, false)),
+        Some((2, false)),
+    ]);
+    assert_eq!((run.state, off), (RunState::Stuck, 0));
+    let note = run.note.unwrap();
+    assert!(note.contains(STILL_BROKEN) && !note.contains("twice"));
+}
+
+#[test]
+fn a_new_try_after_giving_up_counts_from_the_start() {
+    let (run, _, b) = repaired(&[Some((1, false)), Some((1, false)), Some((1, false))]);
+    assert_eq!(run.state, RunState::Stuck);
+    let mut b = b;
+    lock(&b.provider.answers).clear();
+    lock(&b.provider.answers).extend([
+        call(
+            "write_file",
+            json!({ "path": "index.html", "content": "x" }),
+        ),
+        say("Now it works."),
+        call(
+            "write_file",
+            json!({ "path": "index.html", "content": "y" }),
+        ),
+        say("Now it really works."),
+    ]);
+    let left = Mutex::new(1);
+    b.eyes = Some(Box::new(move |_| {
+        let mut left = lock(&left);
+        *left -= 1;
+        Ok(looked::Looked {
+            blank: *left == 0,
+            phone: true,
+            ..looked::Looked::default()
+        })
+    }));
+    let run = b.run_with(Mode::Edits, Some("try it another way"), no);
+    assert_eq!((run.state, run.note), (RunState::Done, None));
+}
+
+#[test]
+fn a_broken_page_that_is_only_looked_at_is_not_repaired() {
+    let mut b = asked(
+        "check index.html",
+        vec![
+            call("look_at_page", json!({ "path": "index.html" })),
+            say("It has an error in its script."),
+        ],
+    );
+    b.write("index.html", "<h1>x</h1>");
+    b.eyes = Some(Box::new(|_| {
+        Ok(looked::Looked {
+            errors: vec!["x is not defined".into()],
+            phone: true,
+            ..looked::Looked::default()
+        })
+    }));
+    let run = b.run(Mode::Edits, no);
+    assert_eq!((run.state, run.note), (RunState::Done, None));
+    assert_eq!(lock(&b.provider.asked).len(), 2);
+}
+
+#[test]
+fn a_new_page_comes_with_its_rules_also_after_talking() {
+    let has = "A new small game or page:";
+    // The wish is what the task began with: the rules are in the beginning.
+    // Otherwise they come with the folder, once.
+    for (first, then) in [
+        ("a snake game where the snake is a cat", None),
+        (
+            "what do you think of cats?",
+            Some("make me a quiz about cats"),
+        ),
+    ] {
+        let mut b = asked(
+            first,
+            vec![
+                say("I like them."),
+                say("Which colour?"),
+                say("Which colour?"),
+            ],
+        );
+        b.chat = true;
+        b.run(Mode::Edits, no);
+        if let Some(then) = then {
+            b.run_with(Mode::Edits, Some(then), no);
+        }
+        b.chat = false;
+        // The folder is a new one.
+        fs::remove_file(b.project.root().join("a.js")).unwrap();
+        b.run(Mode::Edits, no);
+        let asked = lock(&b.provider.asked);
+        let all: String = asked
+            .last()
+            .unwrap()
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
+        assert_eq!(all.matches(has).count(), 1, "{first}");
+    }
 }
 
 #[test]

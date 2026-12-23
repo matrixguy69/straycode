@@ -136,6 +136,10 @@ export interface State {
   today: Today[];
   /** The service being set up: a new "own" one, "openrouter", or the id of one to change. */
   connecting: string | null;
+  /** Something was wished for and there is no model yet: the one question, once. */
+  wayIn: boolean;
+  /** The page that is about to be shown to a friend. */
+  sending: { project: number; task: number | null; page: string; name: string } | null;
   overview: Overview | null;
   tabs: Tab[];
   active: string | null;
@@ -195,6 +199,8 @@ export const useApp = create<State>()(() => ({
   histories: {},
   running: [],
   queued: {},
+  wayIn: false,
+  sending: null,
   review: null,
   committing: false,
   programs: [],

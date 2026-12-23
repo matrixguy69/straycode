@@ -81,9 +81,9 @@ export function PictureRow({ names, remove }: { names: string[]; remove: (name: 
             type="button"
             aria-label={`Remove picture ${i + 1}`}
             onClick={() => remove(n)}
-            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-rule bg-raised text-muted opacity-0 shadow-float group-hover:opacity-100 hover:text-text focus-visible:opacity-100"
+            className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-full border border-rule bg-raised text-muted opacity-0 shadow-float group-hover:opacity-100 hover:bg-fill-hover hover:text-text focus-visible:opacity-100 active:scale-95"
           >
-            <X size={11} />
+            <X size={16} strokeWidth={1.75} />
           </button>
         </li>
       ))}

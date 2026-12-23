@@ -6,7 +6,7 @@
 
 use super::{
     command::Ending,
-    map,
+    intent, map,
     options::{clip, Closed},
     provider::{Message, Role, ToolCall, ToolSpec},
     record::{Body, FileDoes, Step, ToolState, ToolStep},
@@ -57,6 +57,28 @@ Rules:
 - If the user refuses something, do not try to get the same result another way. Ask, or go on without it.
 - Never say that something works unless a result showed it. Say what you could not check.
 - If the user only asks a question, answer it and change nothing.";
+
+/// Added only for a new small game or page. Small free models read this, so
+/// every line has to earn its place. The form of knobs.js is agreed in the
+/// our notes.
+pub(super) const MAKING: &str = r##"
+
+A new small game or page:
+- One folder: index.html, style.css, knobs.js and one script. No build tool, no library, nothing from the internet.
+- It works at 375 px width and on a big screen, with keys, mouse and touch. All text is easy to read.
+- A game begins at once, and starts again at once after losing.
+- knobs.js holds 3 to 6 things the user can change by hand, such as speed, colours, the hero or words. index.html loads it before the script. It looks like this, with strict JSON after the =:
+window.KNOBS = {
+  "speed": { "name": "Speed", "kind": "range", "min": 1, "max": 10, "step": 1, "value": 4 },
+  "hero": { "name": "Who you are", "kind": "choice", "options": [["cat", "Cat"], ["dog", "Dog"]], "value": "cat" },
+  "sky": { "name": "Sky", "kind": "colour", "value": "#20304a" },
+  "walls": { "name": "Deadly walls", "kind": "switch", "value": true },
+  "title": { "name": "Name", "kind": "text", "max": 40, "value": "Cat run" }
+};
+- The script reads KNOBS.speed.value every time it needs it and never keeps a copy, so a change shows at once. What is drawn only once is drawn again on the window event "knob"."##;
+
+/// Added when a project has such a file.
+const KNOBS: &str = "\n\nknobs.js holds what the user changes by hand. Keep its form (strict JSON after the =) and the values in it, unless the user asks for another one. Give what you add a knob of its own, at most 12 in all. The script reads KNOBS.name.value every time it needs it and never keeps a copy.";
 
 const PLAN_ONLY: &str = "\n\nRight now you only plan. You have no tools to change or run anything.
 - Look at everything you need to know first.
@@ -119,6 +141,39 @@ pub fn talk(project: Option<&Project>, wishes: &Wishes) -> String {
     out
 }
 
+/// Whether a project is only a page, or nothing yet: no other tools or
+/// languages the rules for a new page would get in the way of.
+fn only_a_page(index: &[String]) -> bool {
+    const PARTS: &[&str] = &[
+        "css", "gif", "htm", "html", "ico", "jpeg", "jpg", "js", "json", "md", "mp3", "ogg", "png",
+        "svg", "txt", "wav", "webp",
+    ];
+    const TOOLS: &[&str] = &["package.json", "tsconfig.json"];
+    index.len() <= 20
+        && index.iter().all(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+            let end = name.rsplit('.').next().unwrap_or("");
+            PARTS.contains(&end) && !TOOLS.contains(&name.as_str()) && !name.contains(".config.")
+        })
+}
+
+/// What helps when a small game or page is made or changed. Nothing for all
+/// other work.
+fn page_rules(index: &[String], task: &str) -> &'static str {
+    let has = |name: &str| {
+        index
+            .iter()
+            .any(|p| p.rsplit('/').next().unwrap_or(p) == name)
+    };
+    if has("knobs.js") {
+        KNOBS
+    } else if intent::makes_page(task) && only_a_page(index) {
+        MAKING
+    } else {
+        ""
+    }
+}
+
 /// Fixed for a whole run: the rules, the user's wishes, and a first look at the project.
 /// `task` is what the user asked first; it points to files that may matter.
 pub fn system(project: &Project, wishes: &Wishes, closed: &Closed, task: &str) -> String {
@@ -130,6 +185,10 @@ pub fn system(project: &Project, wishes: &Wishes, closed: &Closed, task: &str) -
     let mut index = map::index(project);
     index.retain(|f| !closed.covers(f));
     let mut out = RULES.to_string();
+    // For a plan there is nothing to write yet.
+    if !wishes.planning {
+        out.push_str(page_rules(&index, task));
+    }
     for (title, text) in [
         ("The user wants this in every project", &wishes.everywhere),
         ("The user wants this in this project", &wishes.here),
@@ -670,6 +729,63 @@ mod tests {
                 helper: None,
             })),
         )
+    }
+
+    #[test]
+    fn rules_for_pages_come_only_where_they_help() {
+        let ask = |files: &[&str], task: &str, planning: bool| {
+            let t = tempfile::tempdir().unwrap();
+            for name in files {
+                std::fs::write(t.path().join(name), "x").unwrap();
+            }
+            let project = Project::open(t.path()).unwrap();
+            let wishes = Wishes {
+                planning,
+                ..Wishes::default()
+            };
+            system(&project, &wishes, &Closed::new(&[]), task)
+        };
+        let making = |s: &str| s.contains("A new small game or page:");
+        let keeping = |s: &str| s.contains("at most 12 in all");
+        let wish = "a snake game where the snake is a cat";
+        let new = ask(&[], wish, false);
+        assert!(making(&new) && !keeping(&new));
+        assert!(making(&ask(&["index.html", "style.css"], wish, false)));
+        for (files, task, planning) in [
+            (&[][..], "fix the login", false),
+            (&[], "i want a discord bot", false),
+            (&["package.json", "index.html"], wish, false),
+            (&["main.py"], wish, false),
+            (&[], wish, true),
+        ] {
+            let s = ask(files, task, planning);
+            assert!(!making(&s) && !keeping(&s), "{files:?} {task}");
+        }
+        let again = ask(&["index.html", "knobs.js"], wish, false);
+        assert!(keeping(&again) && !making(&again));
+        assert!(keeping(&ask(&["knobs.js"], "make it faster", false)));
+        // Small free models read this: it stays short.
+        let tokens = |s: &str| (s.len() as f64 / PER_TOKEN) as u64;
+        assert!(tokens(MAKING) < 500, "{}", tokens(MAKING));
+        assert!(tokens(KNOBS) < 110, "{}", tokens(KNOBS));
+    }
+
+    #[test]
+    fn the_example_of_knobs_has_the_agreed_form() {
+        let from = MAKING.find("window.KNOBS =").unwrap() + "window.KNOBS =".len();
+        let to = from + MAKING[from..].find("};").unwrap() + 1;
+        let knobs: Value = serde_json::from_str(&MAKING[from..to]).unwrap();
+        let knobs = knobs.as_object().unwrap();
+        assert!((3..=6).contains(&knobs.len()));
+        for (id, knob) in knobs {
+            assert!(id.chars().all(|c| c.is_ascii_alphanumeric()), "{id}");
+            assert!(knob["name"].is_string() && !knob["value"].is_null(), "{id}");
+            assert!(
+                ["range", "choice", "colour", "switch", "text", "list"]
+                    .contains(&knob["kind"].as_str().unwrap()),
+                "{id}"
+            );
+        }
     }
 
     #[test]

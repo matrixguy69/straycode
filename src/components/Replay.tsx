@@ -43,7 +43,7 @@ export function Replay({ task }: { task: number }) {
       }}
       className={`${surface} flex h-[78vh] w-[820px] max-w-[94vw] flex-col overflow-hidden`}
     >
-      <header className="flex items-start gap-4 border-b border-rule px-5 py-3.5">
+      <header className="flex items-start gap-4 border-b border-rule px-6 py-4">
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold">
             Change {at + 1} of {all.length}
@@ -57,8 +57,8 @@ export function Replay({ task }: { task: number }) {
       <div key={stop.step} className="fade-in min-h-0 flex-1 overflow-y-auto bg-wing">
         {stop.files.map((f) => (
           <section key={f.path} aria-label={f.path}>
-            <h3 className="sticky top-0 z-10 flex h-9 items-center gap-2 border-b border-rule bg-wing px-4">
-              <FileIcon name={f.path} size={14} />
+            <h3 className="sticky top-0 z-10 flex h-10 items-center gap-2 border-b border-rule bg-wing px-4">
+              <FileIcon name={f.path} size={16} />
               <span className="min-w-0 flex-1 truncate font-mono text-sm">{f.path}</span>
               <Stat files={[f]} />
             </h3>
@@ -68,7 +68,7 @@ export function Replay({ task }: { task: number }) {
       </div>
       <footer className="flex items-center gap-2 border-t border-rule px-4 py-3">
         <IconButton label="Earlier" disabled={at === 0} onClick={() => go(at - 1)}>
-          <ChevronLeft size={16} />
+          <ChevronLeft size={16} strokeWidth={1.75} />
         </IconButton>
         <IconButton
           label={playing ? "Pause" : "Play"}
@@ -77,10 +77,10 @@ export function Replay({ task }: { task: number }) {
             setPlaying(!playing);
           }}
         >
-          {playing ? <Pause size={15} /> : <Play size={15} />}
+          {playing ? <Pause size={16} strokeWidth={1.75} /> : <Play size={16} strokeWidth={1.75} />}
         </IconButton>
         <IconButton label="Later" disabled={last} onClick={() => go(at + 1)}>
-          <ChevronRight size={16} />
+          <ChevronRight size={16} strokeWidth={1.75} />
         </IconButton>
         <input
           type="range"

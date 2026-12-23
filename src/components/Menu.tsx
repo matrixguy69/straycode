@@ -95,7 +95,12 @@ export function Menu({
       aria-label={label}
       onKeyDown={onKeyDown}
       className={`${up ? "float-up" : "float-in"} fixed z-50 max-h-[70vh] overflow-y-auto rounded-lg border border-rule bg-raised p-1 shadow-float`}
-      style={{ ...at, width }}
+      // It grows out of the place it was opened from.
+      style={{
+        ...at,
+        width,
+        transformOrigin: `${Math.round(x - at.left)}px ${up ? "100%" : "0"}`,
+      }}
     >
       {search && (
         <input
@@ -106,7 +111,7 @@ export function Menu({
           autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="sticky top-0 mb-1 h-8 w-full rounded-md border border-rule bg-box px-2.5 select-text placeholder:text-muted focus-visible:border-edge focus-visible:outline-none"
+          className="sticky top-0 mb-1 h-8 w-full rounded-md border border-rule bg-box px-2 select-text placeholder:text-muted focus-visible:border-edge focus-visible:outline-none"
         />
       )}
       {search && !found.length && (
@@ -137,7 +142,7 @@ export function Menu({
               close();
               void item.run();
             }}
-            className={`flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 text-left focus:bg-hover focus-visible:outline-none disabled:opacity-50 ${
+            className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left focus:bg-hover active:bg-press focus-visible:outline-none disabled:opacity-50 ${
               item.danger ? "text-danger" : ""
             }`}
           >

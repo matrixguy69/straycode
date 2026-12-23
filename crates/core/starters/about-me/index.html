@@ -7,39 +7,21 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <!-- The words are in knobs.js. More parts, like a photo wall, can go below. -->
+    <button id="scene" aria-label="Say hello">
+      <canvas id="screen"></canvas>
+      <span id="reply" role="status"></span>
+    </button>
     <main>
-      <!-- Change the words here, or ask for it in the chat. -->
-      <header>
-        <div class="face" aria-hidden="true">🐈</div>
-        <h1>Hi, I'm Alex.</h1>
-        <p>I make small games and drink too much hot chocolate.</p>
-        <button id="hello">Say hello</button>
-        <p id="reply" role="status"></p>
-      </header>
-
-      <section>
-        <h2>Things I made</h2>
-        <ul class="cards">
-          <li style="--colour: #86b6ff">
-            <h3>Space snake</h3>
-            <p>A snake that never hits a wall.</p>
-          </li>
-          <li style="--colour: #f2a65a">
-            <h3>Cat clock</h3>
-            <p>Tells the time with its tail.</p>
-          </li>
-          <li style="--colour: #63c176">
-            <h3>Plant diary</h3>
-            <p>Reminds me to water them.</p>
-          </li>
-        </ul>
-      </section>
-
-      <section>
-        <h2>Right now</h2>
-        <p>Learning to write code, one small thing a day.</p>
-      </section>
+      <h1>Hi, I'm <span id="name"></span>.</h1>
+      <p id="line"></p>
+      <h2>Things I like</h2>
+      <ul id="things"></ul>
+      <h2>Right now</h2>
+      <p id="now"></p>
     </main>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
     <script src="page.js"></script>
   </body>
 </html>

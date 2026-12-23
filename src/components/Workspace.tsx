@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  ChevronDown,
   ChevronRight,
   CodeXml,
   Eye,
@@ -19,7 +20,16 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, toAppError } from "../lib/api";
 import { outline } from "../lib/outline";
 import { baseName, parentOf } from "../lib/paths";
@@ -52,8 +62,8 @@ function TabButton({ tab, on, showFolder }: { tab: Tab; on: boolean; showFolder:
   return (
     <div
       ref={ref}
-      className={`group relative flex h-8 shrink-0 items-center rounded-lg transition-colors ${
-        on ? "bg-raised text-text" : "text-muted hover:bg-hover hover:text-text"
+      className={`group relative flex h-8 shrink-0 items-center rounded-md ${
+        on ? "bg-fill text-text" : "text-muted answers hover:text-text"
       }`}
     >
       <button
@@ -65,7 +75,7 @@ function TabButton({ tab, on, showFolder }: { tab: Tab; on: boolean; showFolder:
         onAuxClick={(e) => e.button === 1 && closeTab(tab.path)}
         className="flex h-full max-w-60 items-center gap-2 pr-8 pl-3"
       >
-        <FileIcon name={name} size={14} />
+        <FileIcon name={name} />
         <span className={`truncate ${tab.dirty ? "italic" : ""}`}>{name}</span>
         {showFolder && (
           <span className="truncate text-xs text-muted">{parentOf(tab.path) || "top folder"}</span>
@@ -78,13 +88,14 @@ function TabButton({ tab, on, showFolder }: { tab: Tab; on: boolean; showFolder:
         data-tip="Close"
         data-keys="Mod+W"
         onClick={() => closeTab(tab.path)}
-        className="absolute right-1.5 grid size-5 place-items-center rounded-sm text-muted hover:bg-hover hover:text-text"
+        className="absolute right-1 grid size-6 place-items-center rounded-sm text-muted answers hover:text-text"
       >
         {tab.dirty && (
           <span className="size-2 rounded-full bg-text group-focus-within:hidden group-hover:hidden" />
         )}
         <X
-          size={13}
+          size={16}
+          strokeWidth={1.75}
           className={
             tab.dirty
               ? "hidden group-focus-within:block group-hover:block"
@@ -110,22 +121,23 @@ function PanelTab({ id, on, label, icon: Icon, keys, close }: PanelTabProps) {
         type="button"
         role="tab"
         aria-selected={on}
-        data-tip={keys ? label : undefined}
+        aria-label={label}
+        data-tip={label}
         data-keys={keys}
         onClick={() => (id === "file" ? set({ front: id }) : openPanel(id))}
-        className={`flex h-8 items-center gap-2 rounded-lg px-3 transition-colors ${close ? "pr-8" : ""} ${on ? "bg-raised text-text" : "text-muted hover:bg-hover hover:text-text"}`}
+        className={`flex h-8 items-center gap-2 rounded-md px-3 whitespace-nowrap ${close ? "pr-8 [[data-compact]_&[aria-selected=false]]:pl-2" : "[[data-compact]_&[aria-selected=false]]:px-2"} ${on ? "bg-fill text-text" : "text-muted answers hover:text-text"}`}
       >
-        <Icon size={14} strokeWidth={1.75} />
-        {label}
+        <Icon size={16} strokeWidth={1.75} className="shrink-0" />
+        <span className="[[data-compact]_[aria-selected=false]_&]:hidden">{label}</span>
       </button>
       {close && (
         <button
           type="button"
           aria-label={`Close ${label}`}
           onClick={close}
-          className={`absolute right-1.5 grid size-5 place-items-center rounded-sm text-muted hover:bg-fill hover:text-text ${on ? "" : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"}`}
+          className={`absolute right-1 grid size-6 place-items-center rounded-sm text-muted answers hover:text-text ${on ? "" : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"}`}
         >
-          <X size={13} />
+          <X size={16} strokeWidth={1.75} />
         </button>
       )}
     </div>
@@ -144,7 +156,7 @@ interface PanelTabProps {
 function AddTab() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
-  const icon = { size: 15, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const icon = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
   return (
     <>
       <IconButton
@@ -153,11 +165,11 @@ function AddTab() {
         aria-expanded={!!at}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: box.left, y: box.bottom + 6 });
+          setAt(at ? null : { x: box.left, y: box.bottom + 4 });
         }}
-        className="mx-1 size-8! aria-expanded:bg-hover aria-expanded:text-text"
+        className="mx-1 aria-expanded:bg-hover aria-expanded:text-text"
       >
-        <Plus size={16} />
+        <Plus size={16} strokeWidth={1.75} />
       </IconButton>
       {at && (
         <Menu
@@ -193,6 +205,58 @@ function AddTab() {
   );
 }
 
+/**
+ * When the names don't fit, the tabs that are not chosen show only their sign.
+ * If that is still too much, a menu offers all of them by name.
+ */
+function useFit() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const wide = () => el.scrollWidth > el.clientWidth + 1;
+    const at = el.scrollLeft;
+    el.removeAttribute("data-compact");
+    el.toggleAttribute("data-compact", wide());
+    setOver(wide());
+    // Measuring must not move what the user has scrolled to.
+    el.scrollLeft = at;
+  }, []);
+  // After every drawing: a tab may have come, gone or been chosen.
+  useLayoutEffect(fit);
+  useEffect(() => {
+    if (!ref.current) return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, [fit]);
+  return { ref, over };
+}
+
+/** All tabs by name, for when there is no room for them. */
+function MoreTabs({ items }: { items: () => MenuItem[] }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const close = useCallback(() => setMenu(null), []);
+  return (
+    <>
+      <IconButton
+        label="More tabs"
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          setMenu(menu ? null : { x: box.right - 240, y: box.bottom + 4, items: items() });
+        }}
+        className="aria-expanded:bg-hover aria-expanded:text-text"
+      >
+        <ChevronDown size={16} strokeWidth={1.75} />
+      </IconButton>
+      {menu && <Menu label="Tabs" {...menu} width={240} close={close} />}
+    </>
+  );
+}
+
 function Tabs({ tabs, active, front }: { tabs: Tab[]; active: string | null; front: Front }) {
   const names = tabs.map((t) => baseName(t.path));
   const review = useApp((s) => s.review);
@@ -202,80 +266,90 @@ function Tabs({ tabs, active, front }: { tabs: Tab[]; active: string | null; fro
   const terminal = useApp((s) => s.terminal);
   const background = useApp((s) => s.background);
   const running = useApp((s) => s.programs.filter((p) => p.running).length);
+  const { ref, over } = useFit();
+  const panels: (Omit<PanelTabProps, "on"> | false)[] = [
+    { id: "info", label: "This PC", icon: Laptop, keys: "Mod+E" },
+    { id: "files", label: "Files", icon: FolderTree, keys: "Mod+Shift+E" },
+    {
+      id: "live",
+      label: "Preview",
+      icon: Globe,
+      keys: "Mod+Shift+V",
+      close: live ? () => closePanel("live") : undefined,
+    },
+    task !== null && {
+      id: "changes",
+      label: "Changes",
+      icon: FileDiff,
+      keys: "Mod+Shift+D",
+      close: review !== null ? () => closePanel("changes") : undefined,
+    },
+    {
+      id: "terminal",
+      label: "Terminal",
+      icon: SquareTerminal,
+      keys: "Mod+`",
+      close: terminal ? () => closePanel("terminal") : undefined,
+    },
+    map && {
+      id: "map",
+      label: "Live map",
+      icon: Orbit,
+      keys: "Mod+M",
+      close: () => closePanel("map"),
+    },
+    background && {
+      id: "background",
+      label: running ? `Background tasks (${running})` : "Background tasks",
+      icon: ScrollText,
+      close: () => closePanel("background"),
+    },
+  ];
+  const shown = panels.filter((p) => !!p);
+  const all = (): MenuItem[] => [
+    ...shown.map((p) => ({
+      id: p.id,
+      label: p.label,
+      keys: p.keys,
+      icon: <p.icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
+      run: () => (p.id === "file" ? set({ front: p.id }) : openPanel(p.id)),
+    })),
+    ...tabs.map((t) => ({
+      id: t.path,
+      label: baseName(t.path),
+      detail: parentOf(t.path) || undefined,
+      icon: <FileIcon name={t.path} />,
+      run: () => openFile(t.path),
+    })),
+  ];
   return (
-    <div
-      role="tablist"
-      aria-label="Open tabs"
-      className="flex h-11 min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1.5 [scrollbar-width:none]"
-      onWheel={(e) => {
-        if (!e.shiftKey) e.currentTarget.scrollLeft += e.deltaY;
-      }}
-    >
-      <PanelTab id="info" label="This PC" icon={Laptop} keys="Mod+E" on={front === "info"} />
-      <PanelTab
-        id="files"
-        label="Files"
-        icon={FolderTree}
-        keys="Mod+Shift+E"
-        on={front === "files"}
-      />
-      <PanelTab
-        id="live"
-        label="Preview"
-        icon={Globe}
-        keys="Mod+Shift+V"
-        on={front === "live"}
-        close={live ? () => closePanel("live") : undefined}
-      />
-      {task !== null && (
-        <PanelTab
-          id="changes"
-          label="Changes"
-          icon={FileDiff}
-          keys="Mod+Shift+D"
-          on={front === "changes"}
-          close={review !== null ? () => closePanel("changes") : undefined}
-        />
-      )}
-      <PanelTab
-        id="terminal"
-        label="Terminal"
-        icon={SquareTerminal}
-        keys="Mod+`"
-        on={front === "terminal"}
-        close={terminal ? () => closePanel("terminal") : undefined}
-      />
-      {map && (
-        <PanelTab
-          id="map"
-          label="Live map"
-          icon={Orbit}
-          keys="Mod+M"
-          on={front === "map"}
-          close={() => closePanel("map")}
-        />
-      )}
-      {background && (
-        <PanelTab
-          id="background"
-          label={running ? `Background tasks (${running})` : "Background tasks"}
-          icon={ScrollText}
-          on={front === "background"}
-          close={() => closePanel("background")}
-        />
-      )}
-      {tabs.map((t, i) => {
-        const name = names[i] ?? "";
-        return (
-          <TabButton
-            key={t.path}
-            tab={t}
-            on={front === "file" && t.path === active}
-            showFolder={names.indexOf(name) !== names.lastIndexOf(name)}
-          />
-        );
-      })}
-    </div>
+    <>
+      <div
+        ref={ref}
+        role="tablist"
+        aria-label="Open tabs"
+        className="flex h-10 min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none]"
+        onWheel={(e) => {
+          if (!e.shiftKey) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
+        {shown.map((p) => (
+          <PanelTab key={p.id} {...p} on={front === p.id} />
+        ))}
+        {tabs.map((t, i) => {
+          const name = names[i] ?? "";
+          return (
+            <TabButton
+              key={t.path}
+              tab={t}
+              on={front === "file" && t.path === active}
+              showFolder={names.indexOf(name) !== names.lastIndexOf(name)}
+            />
+          );
+        })}
+      </div>
+      {over && <MoreTabs items={all} />}
+    </>
   );
 }
 
@@ -288,7 +362,6 @@ function OwnWindowButton({ front }: { front: Front }) {
   return (
     <IconButton
       label="Open in a window of its own"
-      className="size-8!"
       onClick={async () => {
         try {
           await api.openPanel(front, project, task);
@@ -298,7 +371,7 @@ function OwnWindowButton({ front }: { front: Front }) {
         }
       }}
     >
-      <AppWindow size={14} strokeWidth={1.75} />
+      <AppWindow size={16} strokeWidth={1.75} />
     </IconButton>
   );
 }
@@ -313,9 +386,9 @@ function FullWidth() {
       label={full ? "Show the conversation beside it" : "Full width"}
       keys={full ? "Mod+2" : "Mod+3"}
       onClick={() => setMode(full ? "split" : "code")}
-      className="mr-2 size-8!"
+      className="mr-2"
     >
-      <Icon size={14} strokeWidth={1.75} />
+      <Icon size={16} strokeWidth={1.75} />
     </IconButton>
   );
 }
@@ -336,7 +409,7 @@ function LookSwitch({ path }: { path: string }) {
     <div
       role="group"
       aria-label="How to show this file"
-      className="flex shrink-0 rounded-md bg-fill/60 p-0.5"
+      className="flex h-8 shrink-0 rounded-md bg-fill/60 p-1"
     >
       {ways.map((w) => (
         <button
@@ -344,9 +417,9 @@ function LookSwitch({ path }: { path: string }) {
           type="button"
           aria-pressed={looking === w.on}
           onClick={() => choose(w.on)}
-          className="flex h-6 items-center gap-1.5 rounded-sm px-2 text-sm text-muted transition-colors hover:text-text aria-pressed:bg-fill-hover aria-pressed:text-text"
+          className="flex h-6 items-center gap-1 rounded-sm px-2 text-sm text-muted answers hover:text-text aria-pressed:bg-fill-hover aria-pressed:text-text"
         >
-          <w.icon size={12} strokeWidth={1.75} />
+          <w.icon size={16} strokeWidth={1.75} />
           {w.label}
         </button>
       ))}
@@ -375,15 +448,15 @@ function Outline({ tab }: { tab: Tab }) {
           const items = names();
           setMenu({
             x: box.right - 300,
-            y: box.bottom + 6,
+            y: box.bottom + 4,
             items: items.length
               ? items
               : [{ id: "none", label: "Nothing with a name in it", disabled: true, run: close }],
           });
         }}
-        className="size-7! shrink-0 aria-expanded:bg-hover aria-expanded:text-text"
+        className="shrink-0 aria-expanded:bg-hover aria-expanded:text-text"
       >
-        <ListTree size={14} strokeWidth={1.75} />
+        <ListTree size={16} strokeWidth={1.75} />
       </IconButton>
       {menu && (
         <Menu
@@ -401,7 +474,10 @@ function Outline({ tab }: { tab: Tab }) {
 function PathBar({ path }: { path: string }) {
   const parts = path.split("/");
   return (
-    <p className="selectable flex min-w-0 items-center gap-1 overflow-hidden text-sm text-muted">
+    <p
+      data-tip={path}
+      className="selectable flex min-w-0 items-center gap-1 overflow-hidden text-sm text-muted"
+    >
       {parts.map((part, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: folder names can repeat in one path
         <Fragment key={i}>
@@ -426,7 +502,7 @@ function NoFile() {
               type="button"
               data-tip={f.path}
               onClick={() => openFile(f.path)}
-              className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left transition-colors hover:bg-hover"
+              className="flex h-8 w-full items-center gap-3 rounded-md px-3 text-left answers"
             >
               <FileIcon name={f.path} />
               <span className="min-w-0 flex-1 truncate">{baseName(f.path)}</span>
@@ -450,7 +526,7 @@ const Tree = ({ alone }: { alone: boolean }) => (
       alone ? "w-full @min-[560px]:w-60 @min-[560px]:border-r" : "w-52 border-r @max-[660px]:hidden"
     }`}
   >
-    <header className="flex h-9 shrink-0 items-center justify-end px-2">
+    <header className="flex h-10 shrink-0 items-center justify-end px-2">
       <ExplorerActions />
     </header>
     <Explorer />
@@ -495,7 +571,7 @@ export function Workspace() {
           <div className={`flex min-w-0 flex-1 flex-col ${tab ? "" : "@max-[560px]:hidden"}`}>
             {!tab && <NoFile />}
             {tab && !picture && (
-              <div className="flex h-8 shrink-0 items-center gap-3 pt-1 pr-2 pl-4">
+              <div className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-4">
                 <PathBar path={tab.path} />
                 <span className="flex-1" />
                 {twoWays && <LookSwitch path={tab.path} />}
@@ -512,7 +588,7 @@ export function Workspace() {
             {tab?.status === "error" && !picture && (
               <Message
                 role="alert"
-                icon={<FileWarning size={22} strokeWidth={1.5} />}
+                icon={<FileWarning size={20} strokeWidth={1.75} />}
                 title={`${baseName(tab.path)} can't be opened`}
               >
                 <p className="mt-1 text-muted">{tab.error} The file was not changed.</p>

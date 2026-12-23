@@ -14,51 +14,49 @@ export function OwnCopy({ task }: { task: number }) {
   const working = useApp((s) => s.running.includes(task));
   const busy = useApp(projectBusy);
   const [view, setView] = useState<CopyView | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  /** The button that was pressed, while its work is done. */
+  const [waiting, setWaiting] = useState<"look" | "mine" | "theirs" | null>(null);
   const look = async () => {
     const project = get().project;
     if (!project) return;
-    setWaiting(true);
+    setWaiting("look");
     await api.copyView(project.id, task).then(setView, (e) => {
       notify(toAppError(e).message, "error");
     });
-    setWaiting(false);
+    setWaiting(null);
   };
   const bring = async (mine: boolean) => {
     if (!view) return;
-    setWaiting(true);
+    setWaiting(mine ? "mine" : "theirs");
     // Refused when files changed since: then the new list is shown.
     if (!(await bringBack(task, view.seen, mine))) await look();
-    setWaiting(false);
+    setWaiting(null);
   };
   const both = view?.changed.filter((c) => c.conflict).length ?? 0;
   const n = view?.changed.length ?? 0;
   // What it changes from now on is not in the list.
   if (working && view) setView(null);
   return (
-    <section
-      aria-label="Own copy"
-      className="mb-2 rounded-lg border border-rule bg-box px-3.5 py-2.5"
-    >
+    <section aria-label="Own copy" className="mb-2 rounded-lg border border-rule bg-box px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Copy size={15} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden="true" />
+        <Copy size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden="true" />
         <p className="min-w-0 flex-1 basis-56">
           {working ? "Working in its own copy" : "This task has its own copy"}
           <span className="text-muted">. Your project has not changed.</span>
         </p>
         {!working && !view && (
           <>
-            <Button kind="quiet" disabled={waiting} onClick={() => discardCopy(task)}>
+            <Button kind="quiet" disabled={!!waiting} onClick={() => discardCopy(task)}>
               Discard
             </Button>
-            <Button kind="primary" disabled={waiting} onClick={look}>
+            <Button kind="primary" busy={waiting === "look"} disabled={!!waiting} onClick={look}>
               Bring into project
             </Button>
           </>
         )}
       </div>
       {view && (
-        <div className="fade-in mt-2.5">
+        <div className="fade-in mt-3">
           {n > 0 && (
             <ul
               aria-label="What comes into the project"
@@ -78,7 +76,7 @@ export function OwnCopy({ task }: { task: number }) {
               ))}
             </ul>
           )}
-          <p className="mt-2.5 text-pretty text-muted">
+          <p className="mt-3 text-pretty text-muted">
             {busy
               ? "Another task is changing the project right now. Wait until it is done, or stop it."
               : !n
@@ -87,16 +85,25 @@ export function OwnCopy({ task }: { task: number }) {
                   ? `${count(both, "file")} also changed in your project meanwhile. Choose which version counts there. You can undo it afterwards.`
                   : "The copy is removed afterwards. You can undo this like any other change."}
           </p>
-          <div className="mt-2.5 flex flex-wrap justify-end gap-2">
-            <Button kind="quiet" disabled={waiting} onClick={() => setView(null)}>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <Button kind="quiet" disabled={!!waiting} onClick={() => setView(null)}>
               Cancel
             </Button>
             {both > 0 && (
-              <Button disabled={waiting || busy} onClick={() => bring(false)}>
+              <Button
+                busy={waiting === "theirs"}
+                disabled={!!waiting || busy}
+                onClick={() => bring(false)}
+              >
                 Use the agent's version
               </Button>
             )}
-            <Button kind="primary" disabled={waiting || busy} onClick={() => bring(true)}>
+            <Button
+              kind="primary"
+              busy={waiting === "mine"}
+              disabled={!!waiting || busy}
+              onClick={() => bring(true)}
+            >
               {!n
                 ? "Remove the copy"
                 : both

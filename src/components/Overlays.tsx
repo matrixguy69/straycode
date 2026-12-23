@@ -12,6 +12,7 @@ import {
   type FormEvent,
   Fragment,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -24,7 +25,7 @@ import { search } from "../lib/fuzzy";
 import { baseName, parentOf } from "../lib/paths";
 import { attachFile, dismiss, openFile, openTask, taskName } from "../state/actions";
 import { commands } from "../state/commands";
-import { type DialogRequest, set, useApp } from "../state/store";
+import { type DialogRequest, type Notice, set, useApp } from "../state/store";
 import { FileIcon } from "./FileIcon";
 import { Button, IconButton, Keys } from "./ui";
 
@@ -96,7 +97,7 @@ function Dialog({ request }: { request: DialogRequest }) {
             defaultValue={request.input.value}
             spellCheck={false}
             autoComplete="off"
-            className="mt-1 h-9 rounded-md border border-rule bg-wing px-3 text-md select-text focus-visible:border-track"
+            className="mt-1 h-10 rounded-md border border-rule bg-wing px-3 text-md select-text focus-visible:border-track"
           />
         )}
         <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -203,7 +204,7 @@ function Palette({
           id: `task-${t.id}`,
           group: "Tasks",
           title: taskName(t),
-          icon: <MessageSquare size={15} strokeWidth={1.75} className="shrink-0 text-muted" />,
+          icon: <MessageSquare size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
           run: () => openTask(t.id),
         });
       }
@@ -218,9 +219,9 @@ function Palette({
         pieces: m.text,
         detail: taskName(task),
         icon: m.by_user ? (
-          <User size={15} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="You" />
+          <User size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="You" />
         ) : (
-          <Bot size={15} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="Agent" />
+          <Bot size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="Agent" />
         ),
         run: () => {
           openTask(m.task);
@@ -246,7 +247,7 @@ function Palette({
         found.push({
           ...c,
           group: "Commands",
-          icon: <ChevronRight size={15} className="shrink-0 text-muted" />,
+          icon: <ChevronRight size={16} strokeWidth={1.75} className="shrink-0 text-muted" />,
         });
       }
     }
@@ -280,7 +281,7 @@ function Palette({
       onClick={(e) => e.target === ref.current && close()}
     >
       <div className="flex h-12 items-center gap-3 border-b border-rule px-4">
-        <Search size={16} className="shrink-0 text-muted" aria-hidden="true" />
+        <Search size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden="true" />
         <input
           role="combobox"
           aria-expanded="true"
@@ -313,7 +314,7 @@ function Palette({
         id={`${id}-list`}
         role="listbox"
         aria-label="Results"
-        className="max-h-[50vh] overflow-y-auto p-1.5"
+        className="max-h-[50vh] overflow-y-auto p-1"
       >
         {items.map((item, i) => (
           <Fragment key={item.id}>
@@ -328,7 +329,7 @@ function Palette({
               aria-selected={i === index}
               onMouseMove={() => setIndex(i)}
               onClick={() => choose(item)}
-              className={`flex h-9 items-center gap-3 rounded-md px-3 ${i === index ? "bg-raised" : ""}`}
+              className={`flex h-10 items-center gap-3 rounded-md px-3 ${i === index ? "bg-fill" : ""}`}
             >
               {item.icon}
               <span className="max-w-[70%] shrink-0 truncate">
@@ -365,11 +366,137 @@ function Palette({
   );
 }
 
+const LIFE = { info: 4000, error: 10_000 };
+
+/**
+ * Where a notice goes: low in the middle of the main area. Where the message box
+ * reaches down there, just above it, so that nothing typed is ever covered.
+ */
+function usePlace(box: RefObject<HTMLDivElement | null>) {
+  const [place, setPlace] = useState({ x: innerWidth / 2, bottom: 40, width: 420 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the box is always the same one
+  useLayoutEffect(() => {
+    const find = () => {
+      // Looked up each time: another view brings another message box. Of two
+      // conversations, the one in use.
+      const composer = [...document.querySelectorAll<HTMLElement>(".composer")].find(
+        (c) => !c.closest('[data-in-use="false"]'),
+      );
+      // Questions and cards stand on the box: a notice goes above them too.
+      const dock = composer?.closest("[data-dock]") ?? composer;
+      const main = composer?.closest("main") ?? document.querySelector("main");
+      const area = main?.getBoundingClientRect();
+      const typing = dock?.getBoundingClientRect();
+      const own = main?.dataset.notices;
+      const around = own ? area : (typing ?? area);
+      const x = around ? around.left + around.width / 2 : innerWidth / 2;
+      const width = Math.min(420, (around?.width ?? innerWidth) - 16);
+      const height = box.current?.offsetHeight ?? 40;
+      let bottom = 40;
+      if (area && own === "top") {
+        // The cat sits on the box here, and the sky is free.
+        bottom = innerHeight - area.top - 20 - height;
+      } else if (area && own === "bottom") {
+        bottom = innerHeight - area.bottom + 12;
+      } else if (area && typing) {
+        const fits = area.bottom - typing.bottom >= height + 24;
+        bottom = innerHeight - (fits ? area.bottom - 12 : typing.top - 8);
+      }
+      setPlace((was) =>
+        was.x === x && was.bottom === bottom && was.width === width ? was : { x, bottom, width },
+      );
+    };
+    find();
+    // It is only there for some seconds, and everything around it may move.
+    const timer = setInterval(find, 200);
+    addEventListener("resize", find);
+    return () => {
+      clearInterval(timer);
+      removeEventListener("resize", find);
+    };
+  }, []);
+  return place;
+}
+
+/** One notice. It goes by itself, and waits while the mouse or the keyboard is on it. */
+function Toast({ notice }: { notice: Notice }) {
+  const box = useRef<HTMLDivElement>(null);
+  const place = usePlace(box);
+  const [held, setHeld] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  // Long enough to be read in peace.
+  const left = useRef(Math.max(LIFE[notice.kind], notice.text.length * 70));
+  useEffect(() => {
+    if (held || leaving) return;
+    const since = Date.now();
+    const timer = setTimeout(() => setLeaving(true), left.current);
+    return () => {
+      clearTimeout(timer);
+      left.current -= Date.now() - since;
+    };
+  }, [held, leaving]);
+  useEffect(() => {
+    if (!leaving) return;
+    // After it has faded.
+    const timer = setTimeout(() => dismiss(notice.id), 120);
+    return () => clearTimeout(timer);
+  }, [leaving, notice.id]);
+  return (
+    <div
+      className="pointer-events-none fixed z-40 flex -translate-x-1/2 justify-center"
+      style={{ left: place.x, bottom: place.bottom, width: place.width }}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: resting on it only pauses its clock */}
+      <div
+        ref={box}
+        role={notice.kind === "error" ? "alert" : "status"}
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
+        onFocus={() => setHeld(true)}
+        onBlur={() => setHeld(false)}
+        className={`pointer-events-auto flex max-w-full items-start gap-2 rounded-lg border border-rule bg-raised py-1 pr-1 pl-3 shadow-float transition-[opacity,translate] starting:translate-y-2 starting:opacity-0 ${
+          leaving ? "opacity-0 duration-[120ms]" : "duration-[160ms]"
+        }`}
+      >
+        {notice.kind === "error" ? (
+          <CircleAlert
+            size={16}
+            strokeWidth={1.75}
+            className="mt-2 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+        ) : (
+          <CircleCheck
+            size={16}
+            strokeWidth={1.75}
+            className="mt-2 shrink-0 text-text"
+            aria-hidden="true"
+          />
+        )}
+        <p className="selectable min-w-0 flex-1 py-1.5 break-words">{notice.text}</p>
+        <IconButton label="Dismiss" onClick={() => setLeaving(true)}>
+          <X size={16} strokeWidth={1.75} />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+/** One at a time. An error is not pushed aside by news that came after it. */
+function Notices() {
+  const notices = useApp((s) => s.notices);
+  const shown = notices.find((n) => n.kind === "error") ?? notices.at(-1);
+  useEffect(() => {
+    // Older news is out of date once there is newer news.
+    for (const old of notices.filter((n) => n.kind === "info").slice(0, -1)) dismiss(old.id);
+  }, [notices]);
+  return shown ? <Toast key={shown.id} notice={shown} /> : null;
+}
+
 export function Overlays() {
   const dialog = useApp((s) => s.dialog);
   const palette = useApp((s) => s.palette);
   const projectId = useApp((s) => s.project?.id);
-  const notices = useApp((s) => s.notices);
   return (
     <>
       {palette &&
@@ -379,25 +506,7 @@ export function Overlays() {
           <Palette key="attach" mode="files" attachTo={palette.attach} projectId={projectId} />
         ))}
       {dialog && <Dialog key={dialog.title} request={dialog} />}
-      <div className="pointer-events-none fixed top-[60px] left-1/2 z-40 flex w-[420px] max-w-[80vw] -translate-x-1/2 flex-col items-center gap-2">
-        {notices.map((n) => (
-          <div
-            key={n.id}
-            role={n.kind === "error" ? "alert" : "status"}
-            className="float-in pointer-events-auto flex max-w-full items-start gap-2 rounded-lg border border-rule bg-raised py-1.5 pr-1.5 pl-3 shadow-float"
-          >
-            {n.kind === "error" ? (
-              <CircleAlert size={16} className="mt-1.5 shrink-0 text-danger" aria-hidden="true" />
-            ) : (
-              <CircleCheck size={16} className="mt-1.5 shrink-0 text-text" aria-hidden="true" />
-            )}
-            <p className="selectable min-w-0 flex-1 py-1 break-words">{n.text}</p>
-            <IconButton label="Dismiss" onClick={() => dismiss(n.id)}>
-              <X size={14} />
-            </IconButton>
-          </div>
-        ))}
-      </div>
+      <Notices />
     </>
   );
 }

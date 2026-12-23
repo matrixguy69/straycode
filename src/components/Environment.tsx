@@ -34,19 +34,19 @@ import { projectBusy, set, useApp } from "../state/store";
 import { FileIcon } from "./FileIcon";
 import { Mark } from "./Mark";
 import { Plan } from "./RunSteps";
-import { Switch } from "./ui";
+import { Button, Switch } from "./ui";
 
 const icon = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
 const line =
-  "group/line flex min-h-8 w-full items-center gap-3 rounded-md px-2.5 text-left transition-colors enabled:hover:bg-hover disabled:opacity-50";
+  "group/line flex min-h-8 w-full items-center gap-3 rounded-md px-2.5 text-left answers disabled:opacity-50";
 /** On the right of a line: what a click does or what is set. */
-const side = "shrink-0 text-sm text-muted transition-colors group-hover/line:text-text";
+const side = "shrink-0 text-sm text-muted group-hover/line:text-text";
 const none: Step[] = [];
 const to = (page: string) => () => set({ view: "settings", settingsPage: page });
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} className="border-b border-rule px-2 py-3 last:border-0">
-    <h2 className="px-2.5 pb-1.5 text-sm text-muted">{title}</h2>
+    <h2 className="px-2.5 pb-2 text-sm text-muted">{title}</h2>
     {children}
   </section>
 );
@@ -54,10 +54,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 function Flag({ icon: Icon, label, on, change }: FlagProps) {
   const id = useId();
   return (
-    <label
-      htmlFor={id}
-      className="flex min-h-8 items-center gap-3 rounded-md px-2.5 transition-colors hover:bg-hover"
-    >
+    <label htmlFor={id} className="flex min-h-8 items-center gap-3 rounded-md px-2.5 answers">
       <Icon {...icon} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <Switch id={id} checked={on} onChange={(e) => change(e.target.checked)} />
@@ -76,7 +73,7 @@ const More = ({ open, toggle }: { open: boolean; toggle: () => void }) => (
     type="button"
     aria-expanded={open}
     onClick={toggle}
-    className="mt-0.5 h-8 w-full rounded-md px-2.5 text-left text-muted transition-colors hover:bg-hover hover:text-text"
+    className="mt-1 h-8 w-full rounded-md px-2.5 text-left text-muted answers hover:text-text"
   >
     {open ? "Show less" : "Show more"}
   </button>
@@ -113,16 +110,19 @@ function Branches({ now }: { now: string }) {
         <span className="min-w-0 flex-1 truncate">{now}</span>
         <span className="sr-only">Branch</span>
         <ChevronDown
-          size={13}
+          size={16}
+          strokeWidth={1.75}
           className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open && (
         <div className="fade-in mb-1 ml-[17px] border-l border-rule pl-3">
           <ul aria-label="Branches" className="max-h-40 overflow-y-auto">
-            <li className="flex h-7 items-center gap-2 px-2">
-              <Check size={13} className="shrink-0" />
-              <span className="truncate">{now}</span>
+            <li className="flex h-8 items-center gap-2 px-2">
+              <Check size={16} strokeWidth={1.75} className="shrink-0" />
+              <span className="truncate" data-tip={now}>
+                {now}
+              </span>
             </li>
             {others.map((b) => (
               <li key={b}>
@@ -130,7 +130,8 @@ function Branches({ now }: { now: string }) {
                   type="button"
                   disabled={busy}
                   onClick={() => go(b, false)}
-                  className="flex h-7 w-full items-center rounded-md pr-2 pl-[29px] text-left text-muted enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-50"
+                  data-tip={b}
+                  className="flex h-8 w-full items-center rounded-md pr-2 pl-8 text-left text-muted answers hover:text-text disabled:opacity-50"
                 >
                   <span className="truncate">{b}</span>
                 </button>
@@ -144,7 +145,7 @@ function Branches({ now }: { now: string }) {
             }}
             className="flex h-8 items-center gap-2 px-2"
           >
-            <Plus size={13} className="shrink-0 text-muted" />
+            <Plus size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
             <input
               aria-label="Name of a new branch"
               placeholder="New branch"
@@ -234,7 +235,9 @@ function Place() {
           className={line}
         >
           <Square {...icon} size={12} className="mx-0.5 shrink-0 text-added" fill="currentColor" />
-          <span className="min-w-0 flex-1 truncate font-mono text-sm">{p.command}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-sm" data-tip={p.command}>
+            {p.command}
+          </span>
           <span className={side}>Stop</span>
         </button>
       ))}
@@ -262,7 +265,7 @@ function Connectors() {
         <label
           key={c.id}
           htmlFor={`connector-${c.id}`}
-          className="flex min-h-8 items-center gap-3 rounded-md px-2.5 transition-colors hover:bg-hover"
+          className="flex min-h-8 items-center gap-3 rounded-md px-2.5 answers"
         >
           <Mark id={CATALOG.find((p) => p.name === c.name)?.id ?? "mcp"} name={c.name} small />
           <span className="min-w-0 flex-1 truncate">{c.name}</span>
@@ -279,7 +282,7 @@ function Connectors() {
         >
           <Mark id={p.id} name={p.name} small />
           <span className="min-w-0 flex-1 truncate">{p.name}</span>
-          <span className="shrink-0 text-sm text-warn">Connect</span>
+          <span className={side}>Connect</span>
         </button>
       ))}
       {ready.length > shown.length || open ? (
@@ -308,8 +311,14 @@ function Outputs({ steps }: { steps: Step[] }) {
   return (
     <Part title="Outputs">
       {files.slice(0, open ? 40 : 5).map((v) => (
-        <button key={v.path} type="button" onClick={() => openFile(v.path)} className={line}>
-          <FileIcon name={v.path} size={16} />
+        <button
+          key={v.path}
+          type="button"
+          data-tip={v.path}
+          onClick={() => openFile(v.path)}
+          className={line}
+        >
+          <FileIcon name={v.path} />
           <span className="min-w-0 truncate">{baseName(v.path)}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-muted">{parentOf(v.path)}</span>
         </button>
@@ -332,11 +341,9 @@ function Changes({ steps }: { steps: Step[] }) {
         }
     return { added, removed };
   }, [steps]);
-  const button =
-    "h-8 rounded-md bg-fill px-3 text-sm font-medium transition-colors hover:bg-fill-hover";
   return (
     <Part title="Changes">
-      <div className="flex min-h-9 flex-wrap items-center gap-2 px-2.5">
+      <div className="flex min-h-10 flex-wrap items-center gap-2 px-2.5">
         <FileDiff {...icon} />
         {task?.changed.length ? (
           <span className="flex-1 font-mono text-sm">
@@ -347,13 +354,13 @@ function Changes({ steps }: { steps: Step[] }) {
           <span className="flex-1 text-muted">Nothing changed here yet</span>
         )}
         {!!task?.changed.length && (
-          <button type="button" onClick={() => openPanel("changes")} className={button}>
+          <Button className="text-sm" onClick={() => openPanel("changes")}>
             See all
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={() => set({ committing: true })} className={button}>
+        <Button className="text-sm" onClick={() => set({ committing: true })}>
           {branch ? "Commit changes" : "Track with Git"}
-        </button>
+        </Button>
       </div>
     </Part>
   );
@@ -365,7 +372,7 @@ function PlanPart({ steps }: { steps: Step[] }) {
   const plan = steps.findLast((s) => s.run === run?.id && s.body.kind === "plan")?.body;
   if (plan?.kind !== "plan") return null;
   return (
-    <section aria-label="Plan" className="border-b border-rule px-4.5 py-2">
+    <section aria-label="Plan" className="border-b border-rule px-4 py-2">
       <Plan steps={plan.steps} done={plan.done} active={isActive(run)} />
     </section>
   );
@@ -398,13 +405,13 @@ export function Environment() {
       data-tip="Environment"
       data-keys="Mod+E"
       onClick={() => togglePanel("info")}
-      className="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-sm text-muted transition-colors hover:bg-hover hover:text-text"
+      className="flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md px-2 text-sm text-muted answers hover:text-text"
     >
-      <Laptop size={14} strokeWidth={1.75} className="shrink-0" />
+      <Laptop size={16} strokeWidth={1.75} className="shrink-0" />
       <span className="shrink-0">This PC</span>
       {branch && (
         <>
-          <GitBranch size={13} strokeWidth={1.75} className="ml-1.5 shrink-0" />
+          <GitBranch size={16} strokeWidth={1.75} className="ml-1 shrink-0" />
           <span className="truncate">{branch}</span>
         </>
       )}

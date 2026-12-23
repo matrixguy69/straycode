@@ -1,5 +1,13 @@
 import { useShallow } from "zustand/react/shallow";
-import type { LocalModel, OllamaStatus, Run, Service, ServiceModel, Services } from "../lib/api";
+import type {
+  LocalModel,
+  OllamaStatus,
+  Run,
+  Service,
+  ServiceModel,
+  Services,
+  Step,
+} from "../lib/api";
 import { fileSize } from "../lib/time";
 import { useApp } from "./store";
 
@@ -95,6 +103,16 @@ export const leavesPc = (model: string, services: Services | null) =>
   model === AUTO
     ? autoPlaces({ ollama: null, services }).some((p) => !p.local)
     : splitModel(model).service !== null && !serviceOf(model, services)?.local;
+
+/**
+ * The models that really answered in a task: "auto" says nothing about where
+ * its words have been.
+ */
+export const answeredBy = (h: { runs: Run[]; steps: Step[] } | undefined): string[] =>
+  [
+    ...(h?.runs ?? []).map((r) => r.model),
+    ...(h?.steps ?? []).flatMap(({ body }) => (body.kind === "chosen" ? [body.model] : [])),
+  ].filter((m) => !!m && m !== AUTO);
 
 /** Why a service's model cannot be picked, or null. */
 export function obstacle(m: ServiceModel, service: Service, localOnly: boolean): string | null {

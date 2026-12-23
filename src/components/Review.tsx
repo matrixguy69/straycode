@@ -117,9 +117,11 @@ function FileReview({
       data-file={file.path}
       className="mb-5 scroll-mt-4 overflow-hidden rounded-lg border border-rule bg-wing"
     >
-      <header className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-stage py-1.5 pr-2 pl-3.5">
+      <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-stage py-2 pr-2 pl-4">
         <FileIcon name={file.path} />
-        <h2 className="min-w-0 truncate font-mono text-sm">{file.path}</h2>
+        <h2 className="min-w-0 truncate font-mono text-sm" data-tip={file.path}>
+          {file.path}
+        </h2>
         <Stat files={[file]} />
         <span className="text-muted">{does[file.does]}</span>
         <span className="flex-1" />
@@ -141,7 +143,7 @@ function FileReview({
             await reload();
           }}
         >
-          <Undo2 size={14} /> Undo file
+          <Undo2 size={16} strokeWidth={1.75} /> Undo file
         </Button>
       </header>
       {!untouched && (
@@ -170,7 +172,7 @@ function FileReview({
               type="button"
               disabled={!idle}
               onClick={() => drop(i)}
-              className="absolute top-1 right-1.5 h-6 rounded-md border border-rule bg-raised px-2 text-sm text-muted opacity-0 transition-opacity group-hover/part:opacity-100 hover:text-text focus-visible:opacity-100 disabled:hidden"
+              className="absolute top-1 right-2 h-6 rounded-sm border border-rule bg-raised px-2 text-sm text-muted opacity-0 transition-opacity group-hover/part:opacity-100 hover:bg-fill-hover hover:text-text focus-visible:opacity-100 active:scale-[0.97] disabled:hidden"
             >
               Undo this part
             </button>
@@ -220,7 +222,10 @@ export function Review({ task }: { task: number }) {
       className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-stage"
     >
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b border-rule px-4">
-        <h1 className="min-w-0 flex-1 truncate font-semibold">
+        <h1
+          className="min-w-0 flex-1 truncate font-semibold"
+          data-tip={found ? taskName(found) : undefined}
+        >
           Changes in "{found ? taskName(found) : "this task"}"
         </h1>
         {files.length > 0 && (
@@ -231,7 +236,7 @@ export function Review({ task }: { task: number }) {
         <div
           role="group"
           aria-label="How changes are shown"
-          className="flex rounded-md bg-fill/60 p-0.5"
+          className="flex h-8 rounded-md bg-fill/60 p-1"
         >
           {(
             [
@@ -246,9 +251,9 @@ export function Review({ task }: { task: number }) {
               data-tip={label}
               aria-pressed={split === (id === "split")}
               onClick={() => changeSettings({ review: id })}
-              className="grid h-6 w-8 place-items-center rounded-sm text-muted hover:text-text aria-pressed:bg-fill-hover aria-pressed:text-text"
+              className="grid h-6 w-8 place-items-center rounded-sm text-muted answers hover:text-text aria-pressed:bg-fill-hover aria-pressed:text-text"
             >
-              <Icon size={14} strokeWidth={1.75} />
+              <Icon size={16} strokeWidth={1.75} />
             </button>
           ))}
         </div>
@@ -259,7 +264,7 @@ export function Review({ task }: { task: number }) {
             await reload();
           }}
         >
-          <Undo2 size={14} /> Undo all
+          <Undo2 size={16} strokeWidth={1.75} /> Undo all
         </Button>
         <Button
           disabled={!idle || !files.length || found?.copy}
@@ -275,7 +280,7 @@ export function Review({ task }: { task: number }) {
         </Message>
       )}
       {Array.isArray(all) && !files.length && (
-        <Message icon={<FileIconDiff size={22} strokeWidth={1.5} />} title="No changes">
+        <Message icon={<FileIconDiff size={20} strokeWidth={1.75} />} title="No changes">
           <p className="mt-1 mb-4 text-muted">
             This task has not changed any files, or everything was undone.
           </p>
@@ -299,9 +304,9 @@ export function Review({ task }: { task: number }) {
                       .querySelector(`[data-file="${CSS.escape(file.path)}"]`)
                       ?.scrollIntoView({ block: "start" })
                   }
-                  className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover"
+                  className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left answers"
                 >
-                  <FileIcon name={file.path} size={14} />
+                  <FileIcon name={file.path} />
                   <span className="min-w-0 flex-1 truncate">
                     {baseName(file.path)}{" "}
                     <span className="text-sm text-muted">{parentOf(file.path)}</span>

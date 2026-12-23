@@ -42,7 +42,7 @@ export function ModelView({ task }: { task: number }) {
       className="float-in m-auto h-[80vh] w-[820px] max-w-[92vw] overflow-hidden rounded-lg border border-rule bg-stage p-0 text-text shadow-float outline-none"
     >
       <div className="flex h-full flex-col">
-        <header className="flex items-start gap-4 border-b border-rule p-5">
+        <header className="flex items-start gap-4 border-b border-rule p-4">
           <div className="min-w-0 flex-1">
             <h2 id="model-view" className="text-md font-semibold">
               What the model gets
@@ -59,7 +59,7 @@ export function ModelView({ task }: { task: number }) {
             </p>
           </div>
           <IconButton label="Close" onClick={close}>
-            <X size={15} />
+            <X size={16} strokeWidth={1.75} />
           </IconButton>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -69,7 +69,7 @@ export function ModelView({ task }: { task: number }) {
             <ol>
               {view.messages.map((m, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list
-                <li key={i} className="border-b border-rule px-5 py-3">
+                <li key={i} className="border-b border-rule px-4 py-3">
                   <p className="text-sm text-muted">
                     {names[m.role]}
                     {m.tool && ` of ${m.tool}`}

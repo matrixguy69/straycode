@@ -51,7 +51,7 @@ export function Popover({
       role="dialog"
       aria-label={label}
       className="float-up fixed z-50 max-h-[80vh] overflow-y-auto rounded-lg border border-rule bg-raised shadow-float"
-      style={{ ...at, width }}
+      style={{ ...at, width, transformOrigin: `${Math.round(x - at.left)}px 100%` }}
     >
       {children}
     </div>,

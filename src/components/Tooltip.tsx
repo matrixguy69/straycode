@@ -7,6 +7,8 @@ interface Tip {
   x: number;
   top: number;
   bottom: number;
+  /** Another tip was just there, so this one is simply shown. */
+  warm: boolean;
 }
 
 /**
@@ -33,18 +35,22 @@ export function Tooltip() {
       if (!el) return;
       if (e.type === "focusin" && !el.matches(":focus-visible")) return;
       // Moving along a row of buttons shows the next tip at once.
-      const wait = Date.now() - lastShown < 300 ? 0 : 450;
-      timer = setTimeout(() => {
-        if (!el.isConnected) return;
-        const box = el.getBoundingClientRect();
-        setTip({
-          text: el.dataset.tip ?? "",
-          keys: el.dataset.keys,
-          x: box.left + box.width / 2,
-          top: box.top,
-          bottom: box.bottom,
-        });
-      }, wait);
+      const warm = Date.now() - lastShown < 300;
+      timer = setTimeout(
+        () => {
+          if (!el.isConnected) return;
+          const box = el.getBoundingClientRect();
+          setTip({
+            text: el.dataset.tip ?? "",
+            keys: el.dataset.keys,
+            x: box.left + box.width / 2,
+            top: box.top,
+            bottom: box.bottom,
+            warm,
+          });
+        },
+        warm ? 0 : 450,
+      );
     };
     const events = ["pointerdown", "keydown", "wheel", "blur"] as const;
     addEventListener("pointerover", show);
@@ -74,7 +80,7 @@ export function Tooltip() {
     <div
       ref={ref}
       aria-hidden="true"
-      className="float-in pointer-events-none fixed z-40 flex max-w-80 items-center gap-2 rounded-md border border-rule bg-raised px-2 py-1 text-sm shadow-float"
+      className={`${tip.warm ? "" : "fade-in"} pointer-events-none fixed z-40 flex max-w-80 items-center gap-2 rounded-md border border-rule bg-raised px-2 py-1 text-sm shadow-float`}
     >
       <span className="break-words">{tip.text}</span>
       {tip.keys && <Keys keys={tip.keys} />}

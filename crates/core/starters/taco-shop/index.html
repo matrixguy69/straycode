@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taco shop</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="screen" aria-label="Guests wait at the counter"></canvas>
+    <header>
+      <span>$<b id="score">0</b></span>
+      <span id="lives" aria-label="Hearts"></span>
+      <span id="day">Day 1</span>
+    </header>
+    <nav id="tray" aria-label="What you can give"></nav>
+    <section id="card">
+      <h1>Taco shop</h1>
+      <p id="message" role="status"></p>
+      <div id="shop"></div>
+      <button id="play">Open</button>
+    </section>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

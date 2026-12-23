@@ -63,6 +63,7 @@ beforeEach(() => {
     boot: "ready",
     project: { id: 1, name: "p", path: "C:/p", workspace: null, chats: false },
     tasks: [task],
+    settings: { ...defaultSettings, coder: true },
   });
   vi.spyOn(api, "saveSettings").mockResolvedValue();
 });

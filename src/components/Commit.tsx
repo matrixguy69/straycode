@@ -9,7 +9,7 @@ import { projectBusy, set, useApp } from "../state/store";
 import { Diff } from "./Diff";
 import { FileIcon } from "./FileIcon";
 import { useModal } from "./Overlays";
-import { Button, IconButton } from "./ui";
+import { Button, Checkbox, IconButton } from "./ui";
 
 type Ready = Extract<GitState, { state: "ready" }>;
 
@@ -40,23 +40,17 @@ function Row({
   const folder = parentOf(file.path);
   return (
     <li className="border-b border-rule last:border-0">
-      <div className="flex min-h-9 items-center gap-2.5 pr-3 pl-5">
-        <input
-          type="checkbox"
-          aria-label={file.path}
-          checked={chosen}
-          onChange={toggle}
-          className="accent-text"
-        />
+      <div className="flex min-h-10 items-center gap-2 pr-3 pl-5">
+        <Checkbox aria-label={file.path} checked={chosen} onChange={toggle} />
         <button
           type="button"
           aria-expanded={open}
           data-tip="See what changed"
           onClick={show}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left"
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left answers"
         >
-          <FileIcon name={file.path} size={14} />
-          <span className="min-w-0 truncate">
+          <FileIcon name={file.path} />
+          <span className="min-w-0 truncate" data-tip={file.path}>
             {baseName(file.path)} <span className="text-sm text-muted">{folder}</span>
           </span>
           <span className="flex-1" />
@@ -64,7 +58,8 @@ function Row({
           {mine && <span className="shrink-0 text-sm text-muted">This task</span>}
           <span className="shrink-0 text-sm text-muted">{does[file.does]}</span>
           <ChevronRight
-            size={14}
+            size={16}
+            strokeWidth={1.75}
             className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}
           />
         </button>
@@ -117,9 +112,11 @@ function Push({ project, version }: { project: number; version: string }) {
     <section aria-label="Send it online" className="grid gap-2 border-t border-rule px-5 py-4">
       {place ? (
         <div className="flex items-center gap-3">
-          <Upload size={15} strokeWidth={1.75} className="shrink-0 text-muted" />
+          <Upload size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
           <p className="min-w-0 flex-1">
-            <span className="block truncate">{place}</span>
+            <span className="block truncate" data-tip={place}>
+              {place}
+            </span>
             <span className="block text-sm text-pretty text-muted">
               {plan.blocked ??
                 (nothing
@@ -128,10 +125,11 @@ function Push({ project, version }: { project: number; version: string }) {
             </span>
           </p>
           <Button
-            disabled={busy || working || nothing || !!plan.blocked}
+            busy={busy}
+            disabled={working || nothing || !!plan.blocked}
             onClick={() => act(() => api.gitPush(project, plan.address ?? ""), `Sent to ${place}`)}
           >
-            {busy ? "Sending…" : "Push"}
+            Push
           </Button>
         </div>
       ) : (
@@ -153,9 +151,9 @@ function Push({ project, version }: { project: number; version: string }) {
                 e.preventDefault();
                 if (address.trim() && !busy) void connect();
               }}
-              className={`${field} h-9 min-w-0 flex-1`}
+              className={`${field} h-10 min-w-0 flex-1`}
             />
-            <Button className="h-9!" disabled={busy || !address.trim()} onClick={connect}>
+            <Button big busy={busy} disabled={!address.trim()} onClick={connect}>
               Connect
             </Button>
           </div>
@@ -221,10 +219,8 @@ function Form({ git, project, close, load }: FormProps) {
           <p className="px-5 py-4 text-muted">Nothing has changed since the last commit.</p>
         ) : (
           <>
-            <label className="flex h-9 items-center gap-2.5 border-b border-rule px-5 text-muted">
-              <input
-                type="checkbox"
-                className="accent-text"
+            <label className="flex h-10 items-center gap-2 border-b border-rule px-5 text-muted">
+              <Checkbox
                 checked={chosen.size === git.files.length}
                 ref={(el) => {
                   if (el) el.indeterminate = chosen.size > 0 && chosen.size < git.files.length;
@@ -265,7 +261,7 @@ function Form({ git, project, close, load }: FormProps) {
             <h3 className="mb-1 text-sm text-muted">Last commits</h3>
             <ul>
               {git.recent.map((c) => (
-                <li key={c.id} className="flex h-7 items-center gap-3">
+                <li key={c.id} className="flex h-8 items-center gap-3">
                   <span className="selectable shrink-0 font-mono text-sm text-muted">{c.id}</span>
                   <span className="min-w-0 flex-1 truncate" data-tip={`By ${c.author}`}>
                     {c.subject}
@@ -311,7 +307,7 @@ function Form({ git, project, close, load }: FormProps) {
                     autoComplete="off"
                     value={who[key]}
                     onChange={(e) => setWho({ ...who, [key]: e.target.value })}
-                    className={`${field} h-9`}
+                    className={`${field} h-10`}
                   />
                 ))}
               </div>
@@ -334,8 +330,8 @@ function Form({ git, project, close, load }: FormProps) {
               Stays on this PC. Nothing is uploaded.
               {git.hooks && " This project's own Git scripts (hooks) are not run."}
             </p>
-            <Button kind="primary" type="submit" disabled={!can}>
-              {busy ? "Committing…" : `Commit ${chosen.size ? count(chosen.size, "file") : ""}`}
+            <Button kind="primary" type="submit" busy={busy} disabled={!can}>
+              {`Commit ${chosen.size ? count(chosen.size, "file") : ""}`}
             </Button>
           </div>
         </div>
@@ -383,19 +379,19 @@ export function Commit() {
       className="float-in m-auto max-h-[84vh] w-[680px] max-w-[92vw] overflow-hidden rounded-lg border border-rule bg-stage p-0 text-text shadow-float outline-none"
     >
       <div className="flex max-h-[84vh] flex-col">
-        <header className="flex min-h-13 shrink-0 items-center gap-3 border-b border-rule py-2 pr-3 pl-5">
+        <header className="flex min-h-12 shrink-0 items-center gap-3 border-b border-rule py-2 pr-3 pl-5">
           <h2 id="commit" className="text-md font-semibold">
             Commit changes
           </h2>
           {ready?.branch && (
             <span className="flex min-w-0 items-center gap-1.5 text-muted">
-              <GitBranch size={13} strokeWidth={1.75} className="shrink-0" aria-label="Branch" />
+              <GitBranch size={16} strokeWidth={1.75} className="shrink-0" aria-label="Branch" />
               <span className="truncate">{ready.branch}</span>
             </span>
           )}
           <span className="flex-1" />
           <IconButton label="Close" onClick={close}>
-            <X size={15} />
+            <X size={16} strokeWidth={1.75} />
           </IconButton>
         </header>
         {git === null && (

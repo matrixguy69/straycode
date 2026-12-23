@@ -16,10 +16,11 @@ use patchbay_core::{
     connectors::{self, Connector, Connectors},
     copies,
     files::{self, FileIndex, Listing, TextFile, WriteRequest},
-    git,
+    fits, git,
     keys::Keys,
+    knobs::{self, Knob},
     memory::{Author, Memory},
-    ollama,
+    ollama, onefile,
     openai::Account,
     overview::{self, FileInfo, Overview},
     pictures, preview,
@@ -43,7 +44,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 use tauri::{
-    ipc::{Channel, InvokeResponseBody},
+    ipc::{Channel, InvokeBody, InvokeResponseBody, Request},
     AppHandle, Emitter, Manager, State, WebviewWindow,
 };
 use tauri_plugin_dialog::DialogExt;
@@ -80,6 +81,8 @@ pub struct AppState {
     pub terminals: Arc<Terminals>,
     /// Web pages of projects, shown inside the app.
     pub previews: preview::Previews,
+    /// What was saved for a friend since the app started. Only these are shown.
+    pub saved: Mutex<Vec<PathBuf>>,
     /// Held while the app is open, so a second window knows about the first.
     pub _only: Option<std::fs::File>,
 }
@@ -131,6 +134,21 @@ impl AppState {
     fn place(&self, id: i64, task: i64) -> Result<Project> {
         let copy = copies::place(&*self.store()?, task)?;
         copy.map_or_else(|| self.project(id), Ok)
+    }
+
+    /// The same for a page that is looked at, with or without its task.
+    fn page_of(&self, id: i64, task: Option<i64>) -> Result<Project> {
+        let Some(task) = task else {
+            return self.project(id);
+        };
+        self.store()?.task(id, task)?;
+        self.place(id, task)
+    }
+
+    /// The files the user closed. Read from what is saved, not from what the
+    /// window says at this moment.
+    fn closed(&self) -> Result<Vec<String>> {
+        Ok(preview::closed_in(self.store()?.setting("ui")?.as_deref()))
     }
 
     fn resting(&self, task: i64) -> Result<()> {
@@ -333,9 +351,14 @@ pub fn open_starter(
     open(&state, &folder)
 }
 
+/// Tests keep everything in a folder of their own and never see a dialog.
+fn in_tests() -> bool {
+    std::env::var_os("PATCHBAY_DATA_DIR").is_some()
+}
+
 /// Where new projects are made: Documents, or beside the data in tests.
 fn new_home(app: &AppHandle, state: &AppState) -> Result<PathBuf> {
-    if std::env::var_os("PATCHBAY_DATA_DIR").is_some() {
+    if in_tests() {
         return Ok(state.dir.join("projects"));
     }
     let documents = app.path().document_dir().map_err(|_| {
@@ -356,12 +379,17 @@ pub fn settle_chat(state: State<'_, AppState>, chat: i64, project: i64) -> Resul
     Ok(())
 }
 
+/// The suites for people who code begin with their tools in sight.
+fn first_settings() -> Option<String> {
+    std::env::var_os("PATCHBAY_CODER").map(|_| r#"{"coder":true,"since":11}"#.into())
+}
+
 #[tauri::command(async)]
 pub fn startup(state: State<'_, AppState>) -> Result<Startup> {
     let store = state.store()?;
     Ok(Startup {
         chats: store.last_in_chats()?,
-        settings: store.setting("ui")?,
+        settings: store.setting("ui")?.or_else(first_settings),
         projects: store.projects()?,
         version: env!("CARGO_PKG_VERSION"),
         data_dir: state.dir.to_string_lossy().into_owned(),
@@ -551,6 +579,30 @@ pub fn ollama_status() -> ollama::Status {
 pub fn open_ollama_download() -> Result<()> {
     const PAGE: &str = "https://ollama.com/download";
     browser::open(PAGE)
+}
+
+/// Opens the page for a new game at itch.io, for a user who wants to show one
+/// to somebody with a phone. Nothing is sent: they choose the file there.
+#[tauri::command(async)]
+pub fn open_itch() -> Result<()> {
+    const PAGE: &str = "https://itch.io/game/new";
+    browser::open(PAGE)
+}
+
+#[derive(serde::Serialize)]
+pub struct PcMemory {
+    total: u64,
+    gpu: u64,
+}
+
+/// How much memory this PC and its graphics card have, to say honestly what a
+/// model here could do. Zero when Windows does not say.
+#[tauri::command(async)]
+pub fn pc_memory() -> PcMemory {
+    fits::pc().map_or(PcMemory { total: 0, gpu: 0 }, |p| PcMemory {
+        total: p.total,
+        gpu: p.gpu,
+    })
 }
 
 #[tauri::command(async)]
@@ -947,6 +999,186 @@ pub fn preview_outside(
     closed: Vec<String>,
 ) -> Result<()> {
     browser::open(&preview_address(state, id, task, page, closed)?)
+}
+
+/// What can be changed by hand in a page of the project. Nothing is run for it.
+#[tauri::command(async)]
+pub fn knobs(state: State<'_, AppState>, id: i64, task: Option<i64>) -> Result<Vec<Knob>> {
+    Ok(knobs::list(&state.page_of(id, task)?, &state.closed()?))
+}
+
+/// Writes one of these values into the page's file.
+#[tauri::command(async)]
+pub fn set_knob(
+    state: State<'_, AppState>,
+    id: i64,
+    task: Option<i64>,
+    knob: String,
+    value: serde_json::Value,
+) -> Result<()> {
+    let project = match task {
+        Some(task) => state.settled(id, task),
+        None => state.idle(id).and_then(|()| state.project(id)),
+    }?;
+    knobs::set(&project, &state.closed()?, &knob, &value)
+}
+
+#[derive(Serialize)]
+pub struct Alone {
+    /// It loads something from the internet.
+    online: bool,
+    /// Everything of its own would be in the file.
+    whole: bool,
+}
+
+/// How a page would do as one file, so it can be said before it is sent.
+/// Nothing is written.
+#[tauri::command(async)]
+pub fn page_alone(
+    state: State<'_, AppState>,
+    id: i64,
+    task: Option<i64>,
+    page: String,
+) -> Result<Alone> {
+    let project = state.page_of(id, task)?;
+    let made = onefile::pack(&project, &state.closed()?, &page, false)?;
+    Ok(Alone {
+        online: made.online,
+        whole: made.whole,
+    })
+}
+
+/// Asks where to save something, or takes a folder of its own in tests. The
+/// place never comes from the window. `None`: the user changed their mind.
+fn save_for_friend(
+    app: &AppHandle,
+    state: &AppState,
+    title: &str,
+    (what, name, ending): (&str, &str, &str),
+    bytes: &[u8],
+) -> Result<Option<String>> {
+    let path = if in_tests() {
+        onefile::write_free(&state.dir.join("saved"), name, ending, bytes)?
+    } else {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title(title)
+            .set_file_name(format!("{name}.{ending}"))
+            .add_filter(what, &[ending]);
+        if let Some(main) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&main);
+        }
+        let Some(chosen) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let chosen = chosen
+            .into_path()
+            .map_err(|_| Error::forbidden("Nothing can be saved in that kind of place."))?;
+        onefile::write_chosen(&chosen, ending, bytes)?
+    };
+    let shown = path.to_string_lossy().into_owned();
+    let mut saved = state.saved.lock().unwrap_or_else(|e| e.into_inner());
+    saved.push(path);
+    Ok(Some(shown))
+}
+
+/// One file with the whole page in it, saved where the user says.
+#[tauri::command(async)]
+pub fn save_page(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    task: Option<i64>,
+    page: String,
+    badge: bool,
+) -> Result<Option<String>> {
+    let project = state.page_of(id, task)?;
+    let made = onefile::pack(&project, &state.closed()?, &page, badge)?;
+    let name = onefile::file_name(&made.title, "my page");
+    save_for_friend(
+        &app,
+        &state,
+        "Save as one file",
+        ("Web page", &name, "html"),
+        made.html.as_bytes(),
+    )
+}
+
+/// A short film the page made of itself. It comes as bytes, not as text, with
+/// its kind and name beside it; both are only believed after a look.
+#[tauri::command(async)]
+pub fn save_clip(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Option<String>> {
+    let said = |name: &str| {
+        let value = request.headers().get(name)?.to_str().ok()?;
+        preview::unpercent(value)
+    };
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "This is not a clip the app can save.",
+        ));
+    };
+    let ending = onefile::clip_ending(bytes, &said("clip-type").unwrap_or_default())?;
+    let name = onefile::file_name(&said("clip-name").unwrap_or_default(), "my clip");
+    save_for_friend(
+        &app,
+        &state,
+        "Save the clip",
+        ("Film", &name, ending),
+        bytes,
+    )
+}
+
+/// Shows a file in the Explorer that was saved here since the app started.
+#[tauri::command(async)]
+pub fn show_saved(state: State<'_, AppState>, path: String) -> Result<()> {
+    let path = PathBuf::from(path);
+    let ours = state
+        .saved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&path);
+    if !ours {
+        return Err(Error::forbidden("Only what was just saved can be shown."));
+    }
+    if !path.is_file() {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            "The file is not there any more.",
+        ));
+    }
+    // Tests never open a window.
+    if in_tests() {
+        return Ok(());
+    }
+    show_in_folder(&path)
+}
+
+#[cfg(windows)]
+fn show_in_folder(path: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    // Explorer reads its line in its own way. A path can't hold a quote.
+    std::process::Command::new("explorer")
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_in_folder(path: &Path) -> Result<()> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let folder = path.parent().unwrap_or(path);
+    std::process::Command::new(opener).arg(folder).spawn()?;
+    Ok(())
 }
 
 /// The user changed what the agent may do while it works.

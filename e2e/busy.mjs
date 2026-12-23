@@ -165,25 +165,26 @@ try {
   await page.getByRole("textbox", { name: "Describe the task" }).fill("Make a small cat");
   await button("Send").click();
 
-  step("looking for a model is one line, and thoughts are folded until asked for");
+  step("looking for a model is told only to those who ask, and thoughts are folded");
   const thinking = button(/^Thinking/, false);
   await thinking.waitFor({ timeout: 20_000 });
   await page.waitForTimeout(900);
-  const chose = page.getByRole("button", { name: /^Free Auto chose/ });
-  assert.equal(await chose.count(), 1, "one line, not one for each try");
-  assert.match(await chose.innerText(), /four-8b at Kilo Gateway, after 3 others could not answer/);
+  const chose = page.getByText(/^Free Auto chose/);
+  assert.equal(await chose.count(), 0, "no machine talk unless asked for");
   assert.equal(await page.getByText(/Thought number/).count(), 0, "raw thoughts are not shown");
   await shot(page, "busy-1-thinking");
   await thinking.click();
   await page.getByText(/Thought number 2\d/).waitFor();
-  await chose.click();
+  assert.match(
+    await chose.first().innerText(),
+    /four-8b at Kilo Gateway, after 3 others could not answer/,
+  );
   await page
     .getByText(/it gets too many requests/)
     .first()
     .waitFor();
   await shot(page, "busy-2-opened");
   await thinking.click();
-  await chose.click();
 
   step("nothing in the conversation is dead, and the model can be changed");
   // Send waits for text, and shows Stop instead.

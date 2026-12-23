@@ -19,7 +19,7 @@ function Head({ id, on, choose }: { id: Slot; on: boolean; choose?: boolean }) {
   const name = task ? taskName(task) : "New chat";
   return (
     <div
-      className={`flex h-9 min-w-0 shrink-0 items-center gap-2 border-b pr-1.5 pl-4 ${choose ? "flex-1" : ""} ${on ? "border-edge" : "border-rule text-muted"}`}
+      className={`flex h-10 min-w-0 shrink-0 items-center gap-2 border-b pr-1 pl-4 ${choose ? "flex-1" : ""} ${on ? "border-edge" : "border-rule text-muted"}`}
     >
       {working && <Spinner />}
       {choose ? (
@@ -27,15 +27,18 @@ function Head({ id, on, choose }: { id: Slot; on: boolean; choose?: boolean }) {
           type="button"
           aria-pressed={on}
           onClick={() => focusSlot(id)}
-          className="min-w-0 flex-1 truncate text-left hover:text-text"
+          data-tip={name}
+          className="-ml-2 h-8 min-w-0 flex-1 truncate rounded-md px-2 text-left answers hover:text-text"
         >
           {name}
         </button>
       ) : (
-        <h2 className={`min-w-0 flex-1 truncate ${on ? "font-medium" : ""}`}>{name}</h2>
+        <h2 className="min-w-0 flex-1 truncate" data-tip={name}>
+          {name}
+        </h2>
       )}
-      <IconButton label={`Close ${name}`} className="size-6!" onClick={() => closeSlot(id)}>
-        <X size={13} />
+      <IconButton label={`Close ${name}`} onClick={() => closeSlot(id)}>
+        <X size={16} strokeWidth={1.75} />
       </IconButton>
     </div>
   );
@@ -68,7 +71,8 @@ export function Pair({ slots }: { slots: [Slot, Slot] }) {
       // Whatever is clicked or reached by key belongs to the one in use.
       onPointerDownCapture={() => focusSlot(id)}
       onFocusCapture={() => focusSlot(id)}
-      className="@container relative flex h-full min-w-0 flex-col has-[[role=menu]]:z-30"
+      // The night scene stays behind a new chat, never behind what is being read.
+      className={`@container relative flex h-full min-w-0 flex-col has-[[role=menu]]:z-30 ${id === null ? "" : "bg-stage"}`}
       style={{ flex: i ? 1 : `0 0 ${share * 100}%` }}
     >
       <Head id={id} on={id === current} />
@@ -99,7 +103,10 @@ export function Pair({ slots }: { slots: [Slot, Slot] }) {
         </>
       )}
       {width > 0 && !both && (
-        <section data-in-use="true" className="@container flex h-full min-w-0 flex-1 flex-col">
+        <section
+          data-in-use="true"
+          className={`@container flex h-full min-w-0 flex-1 flex-col ${current === null ? "" : "bg-stage"}`}
+        >
           <div role="group" aria-label="Open conversations" className="flex">
             {slots.map((id) => (
               <Head key={nameOf(id)} id={id} on={id === current} choose />

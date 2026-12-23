@@ -69,7 +69,7 @@ function Row({
       ? // "Free" is the tag; a limit like "Free up to a daily amount" stays.
         [c.maker, c.detail.replace(/^Free(, |$)/, "") || null]
       : [c.maker, c.detail];
-  const detail = extra.filter(Boolean).join(" · ");
+  const detail = extra.filter(Boolean).join(", ");
   return (
     <div role="none" className="group/row relative">
       <button
@@ -79,18 +79,18 @@ function Row({
         disabled={!c.usable}
         aria-label={`${c.name === c.label ? c.label : `${c.label} (${c.name})`}${c.free ? ", free" : ""}${detail ? `, ${detail}` : ""}${picked ? ", chosen" : ""}`}
         onClick={pick}
-        className="flex min-h-9 w-full items-center gap-2.5 rounded-md py-1 pr-9 pl-2 text-left focus:bg-hover focus-visible:outline-none disabled:opacity-50"
+        className="flex min-h-8 w-full items-center gap-2 rounded-md py-1 pr-10 pl-2 text-left focus:bg-hover active:bg-press focus-visible:outline-none disabled:opacity-50"
       >
         {picked ? (
-          <Check size={15} className="shrink-0 text-text" />
+          <Check size={16} strokeWidth={1.75} className="shrink-0 text-text" />
         ) : (
-          <span className="w-[15px] shrink-0" />
+          <span className="w-4 shrink-0" />
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate font-medium">{c.label}</span>
             {c.free && c.usable && (
-              <span className="shrink-0 rounded border border-rule px-1 text-xs leading-4 text-muted">
+              <span className="shrink-0 rounded-sm border border-rule px-1 text-xs leading-4 text-muted">
                 Free
               </span>
             )}
@@ -104,9 +104,9 @@ function Row({
         aria-label={starred ? `Remove ${c.label} from favourites` : `Add ${c.label} to favourites`}
         aria-pressed={starred}
         onClick={star}
-        className={`absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted hover:bg-fill hover:text-text ${starred ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"}`}
+        className={`absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-muted answers hover:text-text ${starred ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"}`}
       >
-        <Star size={13} fill={starred ? "currentColor" : "none"} />
+        <Star size={16} strokeWidth={1.75} fill={starred ? "currentColor" : "none"} />
       </button>
     </div>
   );
@@ -117,12 +117,15 @@ function Action({
   label,
   detail,
   disabled,
+  busy,
   run,
 }: {
   icon: ReactNode;
   label: string;
   detail?: string;
   disabled?: boolean;
+  /** It is under way: its sign turns. */
+  busy?: boolean;
   run: () => unknown;
 }) {
   return (
@@ -131,8 +134,9 @@ function Action({
       role="menuitem"
       data-row=""
       disabled={disabled}
+      aria-busy={busy || undefined}
       onClick={() => void run()}
-      className="flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 text-left focus:bg-hover focus-visible:outline-none disabled:opacity-50"
+      className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left focus:bg-hover active:bg-press focus-visible:outline-none disabled:opacity-50"
     >
       {icon}
       <span className="min-w-0 flex-1">
@@ -218,13 +222,13 @@ function ModelMenu({
     e.stopPropagation();
   };
 
-  const small = { size: 15, strokeWidth: 1.75, className: "shrink-0 text-muted" };
+  const small = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
   const heading = (text: string, service?: string) => (
     <p
       role="presentation"
-      className="flex items-center gap-1.5 px-2 pt-2.5 pb-1 text-xs font-medium text-muted"
+      className="flex items-center gap-2 px-2 pt-2 pb-1 text-xs font-medium text-muted"
     >
-      {service && <LogoOf id={service} size={13} />}
+      {service && <LogoOf id={service} size={16} />}
       {text}
     </p>
   );
@@ -255,7 +259,7 @@ function ModelMenu({
       style={{ ...at, width }}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3">
-        <Search size={14} className="shrink-0 text-muted" />
+        <Search size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
         <input
           type="text"
           aria-label="Search models"
@@ -272,7 +276,7 @@ function ModelMenu({
           <Action
             icon={
               value === AUTO ? (
-                <Check size={15} className="shrink-0 text-text" />
+                <Check size={16} strokeWidth={1.75} className="shrink-0 text-text" />
               ) : (
                 <Shuffle {...small} />
               )
@@ -305,7 +309,7 @@ function ModelMenu({
                   type="button"
                   data-row=""
                   onClick={() => setOpen([...open, place])}
-                  className="flex h-8 w-full items-center rounded-md pl-[34px] text-left text-sm text-muted hover:text-text focus:bg-hover focus-visible:outline-none"
+                  className="flex h-8 w-full items-center rounded-md pl-8 text-left text-sm text-muted answers hover:text-text focus:bg-hover focus-visible:outline-none"
                 >
                   Show {here.length - FIRST} more
                 </button>
@@ -332,8 +336,14 @@ function ModelMenu({
           />
         )}
         <Action
-          icon={<RefreshCw {...small} />}
-          label={checking ? "Checking…" : "Check for models again"}
+          icon={
+            <RefreshCw
+              {...small}
+              className={`shrink-0 text-muted ${checking ? "animate-spin" : ""}`}
+            />
+          }
+          label="Check for models again"
+          busy={checking}
           disabled={checking}
           run={() => {
             void checkOllama();
@@ -409,19 +419,19 @@ export function ModelPicker({
           const box = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: box.left, y: box.bottom + 4 });
         }}
-        className="flex h-7 min-w-0 items-center gap-2 rounded-md px-2.5 text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-text aria-expanded:bg-hover"
+        className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-muted answers hover:text-text aria-expanded:bg-hover"
       >
-        <Icon size={15} strokeWidth={1.75} className="shrink-0" />
+        <Icon size={16} strokeWidth={1.75} className="shrink-0" />
         <span className={`truncate font-medium text-text ${missing ? "line-through" : ""}`}>
           {label}
         </span>
         {away && value !== AUTO && (
-          <span className="shrink-0 rounded bg-fill px-1.5 text-xs leading-5 @max-lg:hidden">
+          <span className="shrink-0 rounded-sm bg-fill px-1.5 text-xs leading-5 @max-2xl:hidden">
             {place}
             {free && <span className="text-added"> Free</span>}
           </span>
         )}
-        <ChevronDown size={13} className="shrink-0" />
+        <ChevronDown size={16} strokeWidth={1.75} className="shrink-0" />
       </button>
       {at && <ModelMenu {...at} value={value} onPick={onPick} close={close} />}
     </>
