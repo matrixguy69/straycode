@@ -1,0 +1,33 @@
+# Dependencies and build output
+node_modules/
+dist/
+target/
+src-tauri/gen/
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+*.keystore
+*.snk
+
+# Local app data, chat history and logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+*.log
+/data/
+/screenshots/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
+

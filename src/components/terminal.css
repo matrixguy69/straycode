@@ -1,0 +1,7 @@
+/* The terminal fills its place, and its scroll bar looks like the others. */
+.terminal .xterm {
+  height: 100%;
+}
+.terminal .xterm-viewport {
+  background-color: transparent;
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The interface draws its own title bar, so it may move, minimise, maximise and close its own window; so may the windows with one part of the side panel. It has no filesystem, shell, HTTP or dialog access; those go through our own commands.",
+  "windows": [
+    "main",
+    "panel-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-start-dragging",
+    "core:window:allow-request-user-attention",
+    "core:webview:allow-set-webview-zoom"
+  ]
+}

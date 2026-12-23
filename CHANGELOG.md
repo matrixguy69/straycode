@@ -1,0 +1,122 @@
+# Changelog
+
+Written for people who use the app. Versions follow [Semantic Versioning](https://semver.org).
+
+## 0.1.0 (2026-12-23)
+
+First public version. Early: keep a backup of projects that matter.
+
+- Give tasks to an agent that uses a local model in Ollama: it reads files, changes them and runs commands
+- See every change as a diff and allow or deny it, or let it edit by itself
+- Let the agent plan first, without changing anything, and then carry the plan out
+- Allow only parts of a change, and review everything a task changed side by side
+- Let the agent start servers, see their output, open them in the browser and stop them
+- Get unsaved text back after a crash
+- Allow each command before it runs, or always allow one
+- Undo everything a run changed, and redo it
+- See what changed since the last Git commit, and commit the files you choose; nothing is uploaded
+- Let Free Auto pick a free model for each task, and switch when one runs out, with the reason shown
+- See how much free use is left today at each service, and how sure that number is
+- Connect Cloudflare Workers AI, with a free amount every day
+- The app keeps to a service's limit of requests per minute by waiting, and says why it waits
+- The agent can read a web page, such as documentation, after you say yes to its address each time
+- Protected commands (Settings, Agent): commands can't change anything outside the project
+- Start free: sign in to your own OpenRouter account in your browser with one click, no key to copy
+- A terminal of your own beside the conversation (Ctrl+`): real PowerShell in the project folder, up to four at once
+- Background tasks in a tab of their own, with output, Stop and Open in browser
+- Markdown and SVG files can be read as a preview or as code, and pictures open as pictures
+- **Web search without an account or anything to install**: add Exa search under Connectors
+- 70 connectors ready to add, 30 of them online with nothing to install: sign in to Notion, Linear, Jira, GitLab, Sentry, Supabase and more in your browser
+- Skills: the agent reads short know-how for a job, such as fixing a bug or building a web page. Eight are built in, and it finds the ones you keep for other agents
+- An outline button above each file, to jump to a function or heading
+- The agent reads several files in one go
+- A new usage page: rings for what is left today, a chart you choose by tapping a number, your year in squares, and a card for each model
+- Settings in clear groups, with your own colour, a font for code, a quiet pet and more; services come first, models on this PC last
+- Softer movement everywhere: pages, the side panel, lists, folds and choices glide instead of jumping
+- **Start free without an account**: Kilo Gateway's free models need no key and no card (18 or older)
+- Real logos for services and connectors
+- Sixty services to choose from, with search and groups: four with free use, the others with your own paid account; LM Studio, llama.cpp and vLLM on your PC in one click
+- The main navigation is in the middle and has names: Chat, Split, Code
+- Preview, changes, live map and background tasks can go into **a window of their own**, for a second screen
+- Your own commands can also run when a task starts and when it is done
+- **Live preview**: the page the agent builds appears in the app by itself and follows every change, also as on a phone
+- This PC, with the plan, changes, tools and connectors, is on the right from the start; a fuller first screen
+- Code in changes and answers has colours
+- "hi" gets a quick answer, long thoughts end after two minutes, and **Answer now** ends them at once
+- Signing in to a connector opens your browser also when the address is long (it opened a folder)
+- **Two chats side by side**: drag a task from the list, or press Ctrl+\ for a second one. In a small window they become two tabs
+- The side panel can go to the right, the left or the bottom: drag it by its grip
+- One conversation with a side panel for files, changes and the terminal, instead of three layouts
+- Nothing locks while a task runs: change the model, what the agent may do, services and settings at any time
+- Edits no longer ask by default, and a new **Auto** also runs ordinary commands, held inside the project
+- Looking for a free model that answers is one line, and another company is tried before the same one again
+- A command of your own after every change, such as a formatter; undo covers what it did
+- Up to three helpers work side by side with online models
+- **Several tasks at once**, up to three: a second one in the same project works in its own copy, and you decide what comes in
+- Use the colours of any VS Code theme
+- A side panel with tabs: Environment, Changes, Live map and your files, and a + for more
+- Environment: folder, branch (switch or start one), instructions, memory, what it may do, connectors, what it made, and committing, in one place (Ctrl+E)
+- Context menu: what fills the model's memory, Compact now, and what is left of today's free use
+- The live map is new: your project as a tree you can zoom and move
+- Tasks show their state and age; Ollama is only mentioned when you use it
+- Helper cats: the agent can send out a scout to find something, or a reviewer to check its work. They only look, and it asks first. Give them a small, fast model of their own in Settings
+- See how each model did in your own tasks, and get a quiet hint when a task may be too much for the one you chose
+- Calmer conversations: older answers show their details only when you point at them
+- **It has a name: Straycode**, and a street cat with a torn ear as its mascot, logo and icon
+- The pet lives on the message box: it walks, types while the agent works, says when it needs you and pounces when the tests pass
+- Living backgrounds: stars, aurora, rain, embers or fireflies, or none; they rest while you use another program
+- Live map (Ctrl+M): your project as a sky, with the files lighting up as the agent reads and changes them
+- Replay everything a task changed, step by step
+- Share what you built: a picture with the facts, copied for you to paste; nothing is sent
+- New code is written line by line, and passed tests get a little celebration
+- A new first screen: a greeting, your pet on the message box, what is still open, and larger ways to begin
+- One "+" button for files, pictures, commands and connectors; the message box glides to its place when a task starts
+- Search inside tasks: Ctrl+K finds words in every message and jumps there
+- Web search through a connector asks in plain words and lists the pages it found
+- A model that would not fit into this PC's memory is no longer started without asking, and gets less room when memory is short
+- Fixed: a question of the agent could end up hidden behind the message box
+- Fixed: Ctrl+Shift+Z with Caps Lock on redoes
+- Change a message you already sent: what came after it is set aside, not deleted, and you choose whether file changes made since are undone or kept
+- Fork a task: go on from any point in a new task, while the first one stays as it is
+- The agent can change several places and files in one request, which you allow together; it saves free requests
+- Add pictures to a message by pasting, dropping or picking them; models that can see get them, and the others are told they can't
+- Connectors ready to add in one click: library docs, web search, browsers, Git, GitHub and more; keys they need are encrypted and given only to them
+- Connectors (MCP): add a program that gives the agent more tools; it asks before each use, and you can always allow one tool
+- Fixed: a new task could show an empty conversation while it waited for your OK
+- Eleven themes, from Midnight and Ember to Paper and High contrast
+- Pixel-art pets in the sidebar: a cat, bunny, slime or robot that thinks, works, waits for your OK, waves when a turn is done and jumps when a whole plan is done. Thank it and it is glad. Switch it off in Settings
+- While the agent works, its plan stays in view above the message box with the step it is on, and one line says what it is doing now, with a timer
+- A better sidebar: tasks that need you come first, then pinned ones, then by day; new results are marked until you look; find a task by its name; the bottom shows where models run and what is left today
+- Model names are short and readable, with the service as a small tag and "Free" where it is
+- Smoother long tasks: opening, streaming and typing no longer stutter, and streamed text flows in evenly
+- The context meter warns early when a task gets full, and the model can write its own summary of a long task, next to the app's summary from facts
+- Your own commands: save a message once and bring it back with /name, for one project or all. Commands in a project's .claude/commands folder work too
+- Memory: the agent can keep short notes about a project, such as how to run its tests, after you say yes. They go with every later task; see, change or delete them in Settings, or type /memory
+- In big projects the model gets a map of the folders and the files that may matter, so it spends fewer free requests looking around
+- Smoother text in the font of Windows, softer buttons, and quiet steps folded into one line
+- Connect OpenRouter (18 or older) or any service that speaks the OpenAI format, with your own key; Windows encrypts it
+- Use only free models unless you allow others, or only models on this PC
+- Switch to another model in the middle of a task, without losing the conversation
+- Messages sent in the moment a run ends are no longer lost
+- Stop at any time; continue after a problem or a restart
+- See exactly what the model gets, what fills its context, and make room
+- Work on long tasks: old parts are summed up from facts, and the window stays fast
+- See how many tokens, how much time and how many changes your tasks took
+- Tell the agent how to work, in general or for one project, and close files to it
+- Name files with @, use commands with /, rename and pin tasks, copy conversations
+- Choose from over 30 settings, and search them
+- Open a folder as a project, or try the sample project
+- Write tasks, attach files to them, and keep them for later; half-written tasks are kept too
+- Choose a local model for a task; models that cannot do agent work are marked
+- Switch between task, task and editor, and editor
+- Search tasks, files and commands in one place
+- See which lines you changed since the last save
+- Browse, create, rename and delete files; deleted files go to the Recycle Bin
+- Give a project one command, such as its tests, that has to pass before the agent is finished
+- See the licences of everything the app is built with, under About
+- Your data is copied before an update changes how it is stored
+- Edit files with tabs, highlighting, find and replace
+- Get a warning before another program's changes are overwritten or unsaved text is lost
+- Use dark, light or Windows colours, and the keyboard for everything
+
+Known problems: the installer is not signed, files over 2 MB do not open.
