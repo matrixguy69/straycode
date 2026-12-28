@@ -71,6 +71,7 @@ function start() {
   playing = true;
   hideCard();
   reset();
+  tell("playing", 0);
   sound([196, 262, 330, 392], 0.07);
 }
 
@@ -130,7 +131,11 @@ function move(step) {
     }
   }
   things = things.filter((t) => t.d > 0.9 && !t.gone && !(t.flies > 0.8));
-  if (playing) $("#score").textContent = score + Math.floor(way / 10);
+  if (!playing) return;
+  const points = score + Math.floor(way / 10);
+  if ($("#score").textContent === String(points)) return;
+  $("#score").textContent = points;
+  tell("playing", points);
 }
 
 function add(points, text) {
@@ -197,6 +202,7 @@ function showBar() {
 function finish() {
   playing = false;
   const points = score + Math.floor(way / 10);
+  tell("over", points, "points", "drive-best");
   const record = points > best;
   if (record) {
     best = points;
@@ -205,7 +211,7 @@ function finish() {
   }
   showBar();
   $("#score").textContent = points;
-  showCard(record ? "New record!" : `${points} points`, `${record ? `${points} points and ` : ""}${stars} stars. ${pick(["The car says sorry.", "The road goes on without you.", "Nobody hurt. Only the paint."])}`, "Again");
+  showCard(record ? "New record!" : `${points} points`, `${record && prefs.name ? `Well driven, ${prefs.name}. ` : ""}${record ? `${points} points and ` : ""}${stars} stars. ${pick(["The car says sorry.", "The road goes on without you.", "Nobody hurt. Only the paint."])}`, "Again");
 }
 
 /* ---------- Drawing ---------- */
@@ -310,7 +316,7 @@ function drawThing(thing) {
 }
 
 function drawMe() {
-  if (over || (now < safe && Math.floor(now * 12) % 2)) {
+  if (over || (now < safe && blink(12))) {
     if (!over) return;
   }
   const kind = CARS[knob("car", "sporty")] ? knob("car", "sporty") : "sporty";
@@ -390,7 +396,7 @@ function steer(side) {
   lane = to;
 }
 addEventListener("keydown", (event) => {
-  const side = { arrowleft: -1, a: -1, arrowright: 1, d: 1 }[event.key.toLowerCase()];
+  const side = { left: -1, right: 1 }[wayOf(event)];
   if (!side && event.key !== " " && event.key !== "Enter") return;
   event.preventDefault();
   if (event.repeat) return;
@@ -423,7 +429,7 @@ addEventListener("knob", (event) => {
   if (id === "sound") sound([392, 523, 659]);
 });
 
-const hello = () => showCard("Night drive", "Left and right, or tap a side. Catch ten stars for turbo.", "Drive");
+const hello = () => showCard("Night drive", () => `${{ wasd: "A and D", arrows: "Arrow left and right" }[prefs.keys] ?? "Left and right"}, or tap a side. Catch ten stars for turbo.`, "Drive");
 fitScreen(
   () => [120, 96],
   () => {

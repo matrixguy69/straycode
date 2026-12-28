@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <span id="left"></span>
+      <span id="lives" aria-label="Lives"></span>
+      <span id="right"></span>
+    </header>
+    <canvas id="screen" aria-label="The game"></canvas>
+    <section id="menu" hidden></section>
+    <section id="card">
+      <h1>{title}</h1>
+      <p id="message" role="status"></p>
+      <button id="play">Play</button>
+    </section>
+    <script src="knobs.js"></script>
+    <script src="pictures.js"></script>
+    <script src="kit.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

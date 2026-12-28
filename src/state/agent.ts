@@ -14,8 +14,9 @@ import {
 import { current } from "../lib/conversation";
 import { ownWindow } from "../lib/ownWindow";
 import { baseName } from "../lib/paths";
+import { quietFiles } from "../lib/playSteps";
 import { pointText } from "../lib/point";
-import { easyModel } from "../lib/thinking";
+import { easyModel, limitOf } from "../lib/thinking";
 import { short } from "../lib/time";
 import {
   ask,
@@ -202,7 +203,7 @@ export function listenToAgent() {
       // Once at the end is enough: what it does meanwhile comes by event.
       void loadEverywhere();
       filesChanged();
-      void loadToday();
+      void showLimit(task);
     }),
     listen("usage", () => void loadToday()),
     ...(ownWindow
@@ -314,9 +315,12 @@ async function askToLeave(id: number, next: string): Promise<string | null> {
   const task = get().tasks.find((t) => t.id === id);
   if (!leavesPc(next, services) || mayLeave.has(id)) return next;
   let local: string | undefined;
-  if (task?.state) {
-    if (!get().histories[id]?.runs.length) await loadHistory(id);
-    const used = answeredBy(get().histories[id]);
+  if (task?.state && !get().histories[id]?.runs.length) await loadHistory(id);
+  const used = answeredBy(get().histories[id]);
+  // A wish that became a game has a run already, but nothing has answered in it:
+  // there is nothing yet that stayed here. Without its history nobody knows, so ask.
+  const stayed = !!task?.state && !(get().histories[id]?.runs.length && !used.length);
+  if (stayed) {
     if (used.some((m) => leavesPc(m, services))) return next;
     const { ollama } = get();
     local = used.findLast((m) => findModel({ ollama, services }, m)?.usable);
@@ -328,7 +332,7 @@ async function askToLeave(id: number, next: string): Promise<string | null> {
   const place = placeOf(next, services);
   const answer = await ask({
     title: `Go on with ${place}?`,
-    body: task?.state
+    body: stayed
       ? `So far everything here stayed on this PC. If you go on, what you wrote, what the cat answered and what you made here go to ${place}.`
       : `You chose to stay on this PC, and what you chose is not there right now. If you go on, what you write goes to ${place}.`,
     actions: [
@@ -361,6 +365,59 @@ async function letThink(id: number): Promise<"yes" | "no" | "none"> {
   if (model !== now) await updateTask(id, { model });
   return "yes";
 }
+
+// ---------- A free amount or a plan is used up ----------
+
+/** After a run: reads how things stand, and shows the ways on if an amount was used up. */
+export async function showLimit(task: number) {
+  await loadToday();
+  const s = get();
+  const limit = limitOf(s.histories[task]?.runs.at(-1), s.today);
+  // Never over something else, and not about a task that is not on screen.
+  const free = !s.dialog && !s.palette && !s.wayIn && !s.limit && s.connecting === null;
+  if (limit && free && !ownWindow && s.task === task && s.view === "agent")
+    set({ limit: { task, ...limit } });
+}
+
+/** Goes on where it stopped, also at a service that said a moment ago it is used up. */
+export async function tryAgain(task: number) {
+  insisting = true;
+  try {
+    return await startRun(task);
+  } finally {
+    insisting = false;
+  }
+}
+
+/** Goes on with whatever is free and ready. */
+export async function goOnFree(task: number) {
+  await pickModel(String(task), AUTO);
+  // Asked whether the conversation may leave this PC, they may have said no.
+  return get().tasks.find((t) => t.id === task)?.model === AUTO && startRun(task);
+}
+
+const toTell = new Set<string>();
+export const willTell = (service: string) => toTell.has(service);
+
+/** Says so when the time has come that the service named. Only while the app is open. */
+export function tellWhenBack(service: string, name: string, at: number) {
+  if (toTell.has(service)) return;
+  toTell.add(service);
+  // Looked at again and again, because one long timer stands still while the PC sleeps.
+  const timer = setInterval(() => {
+    if (Date.now() < at) return;
+    clearInterval(timer);
+    toTell.delete(service);
+    const tell = () => notify(`${name} said its free amount is back by now. You can go on.`);
+    if (document.hasFocus()) return tell();
+    // A notice goes by itself, so it waits until somebody is there to read it.
+    addEventListener("focus", tell, { once: true });
+    getCurrentWindow()
+      .requestUserAttention(UserAttentionType.Informational)
+      .catch(() => {});
+  }, 10_000);
+}
+
 /** Sends what waited, once. `again`: also where the free amount was used up a moment ago. */
 export async function sendWish(again = false) {
   const { task, view, wayIn } = get();
@@ -544,6 +601,8 @@ const tell = (work: Promise<unknown>) =>
 export const stopRun = (task: number) => tell(api.stopRun(task));
 export const answerStep = (task: number, step: number, answer: Answer) =>
   tell(api.answerStep(task, step, answer));
+/** Ends the command the agent waits for; the agent goes on. */
+export const endCommand = (id: number, task: number) => tell(api.endCommand(id, task));
 /** Waits a moment for the run to be over. */
 async function ended(task: number): Promise<boolean> {
   for (let i = 0; i < 60 && get().running.includes(task); i++) {
@@ -645,7 +704,12 @@ export async function loadPrograms() {
   if (programs && get().project?.id === project.id) set({ programs });
 }
 
-function tellMoved(moved: { files: string[]; skipped: string[] }, what: string) {
+function tellMoved(moved: { files: string[]; skipped: string[] }, what: string, task: number) {
+  // A beginner never hears of the files the app laid itself.
+  if (!get().settings.coder) {
+    const steps = get().histories[task]?.steps ?? [];
+    moved = { files: moved.files, skipped: quietFiles(moved.skipped, steps) };
+  }
   const n = moved.files.length;
   if (n) notify(`${what} in ${n === 1 ? baseName(moved.files[0] ?? "") : `${n} files`}`);
   if (moved.skipped.length) {
@@ -698,7 +762,7 @@ export async function undoTask(task: number, path?: string) {
   const project = get().project;
   if (!project) return;
   try {
-    tellMoved(await api.undoTask(project.id, task, path ?? null), "Undid the changes");
+    tellMoved(await api.undoTask(project.id, task, path ?? null), "Undid the changes", task);
   } catch (e) {
     notify(toAppError(e).message, "error");
   }
@@ -712,7 +776,7 @@ export async function goToVersion(task: number, run: number) {
   try {
     // The preview shows it, so only what stayed as it was needs a word.
     const { skipped } = await api.goToVersion(project.id, task, run);
-    tellMoved({ files: [], skipped }, "");
+    tellMoved({ files: [], skipped }, "", task);
   } catch (e) {
     notify(toAppError(e).message, "error");
   }
@@ -725,7 +789,7 @@ export async function undoRun(task: number, run: number, again: boolean, path?: 
   if (!project) return;
   try {
     const moved = await api.undoRun(project.id, run, path ?? null, again);
-    tellMoved(moved, again ? "Put the changes back" : "Undid the changes");
+    tellMoved(moved, again ? "Put the changes back" : "Undid the changes", task);
   } catch (e) {
     notify(toAppError(e).message, "error");
   }

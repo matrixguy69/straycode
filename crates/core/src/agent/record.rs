@@ -108,6 +108,23 @@ pub struct FileDiff {
 pub struct Question {
     pub why: String,
     pub always: bool,
+    /// The kind of this command, see `alike.rs`: "always" is possible for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alike: Option<String>,
+    /// All steps of a recipe that one yes would cover, this one with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<String>,
+}
+
+impl Question {
+    pub fn new(why: impl Into<String>, always: bool) -> Self {
+        Self {
+            why: why.into(),
+            always,
+            alike: None,
+            together: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +134,10 @@ pub enum Decision {
     Once,
     /// The user said yes to this command from now on.
     Always,
+    /// Also to others of its kind.
+    Alike,
+    /// To the steps of a recipe, for this run.
+    Together,
     /// The user had allowed this command, or ordinary changes, before.
     Before,
     Refused,
@@ -155,6 +176,39 @@ pub struct ToolStep {
     /// What the app saw on a page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looked: Option<super::looked::Looked>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Card>,
+    /// Pictures a tool of a connector gave back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Shown>,
+}
+
+impl ToolStep {
+    /// The same step with every sign that hides something written out, such as
+    /// `[U+202E]`. Only for what is shown: what is carried out is kept apart.
+    pub(super) fn with_nothing_hidden(self) -> Self {
+        use super::command::plain_to_see;
+        use serde_json::Value;
+        fn walk(value: &mut Value) {
+            match value {
+                Value::String(text) => *text = plain_to_see(text),
+                Value::Array(all) => all.iter_mut().for_each(walk),
+                Value::Object(all) => {
+                    let old = std::mem::take(all);
+                    for (key, mut value) in old {
+                        walk(&mut value);
+                        all.insert(plain_to_see(&key), value);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Ok(mut value) = serde_json::to_value(&self) else {
+            return self;
+        };
+        walk(&mut value);
+        serde_json::from_value(value).unwrap_or(self)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +218,49 @@ pub enum HelperKind {
     Scout,
     /// Looks at what was changed with fresh eyes.
     Reviewer,
+}
+
+/// The name of a picture a tool gave back, see `pictures.rs`.
+pub type Shown = String;
+
+/// What a question about a program of this PC is about, for the window. All of
+/// it comes from the app's own list, none of it from the model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "card", rename_all = "snake_case")]
+pub enum Card {
+    Connect {
+        program: String,
+        name: String,
+        /// What the yes allows.
+        may: String,
+        /// What only the person can switch on.
+        steps: Vec<String>,
+        command: String,
+        /// It needs a key the app does not have yet, and where it is found.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
+    Install {
+        program: String,
+        name: String,
+        source: String,
+        /// Exactly what the yes allows. Empty: only by hand, from the page.
+        commands: Vec<String>,
+        page: String,
+        /// A game engine: the same can be made for the browser.
+        engine: bool,
+        /// It lies among the downloads, and the person can point to it.
+        loose: bool,
+    },
+    /// Searching the web, which goes through a service on the internet.
+    Search {
+        name: String,
+        /// What happens to what is searched for.
+        may: String,
+        /// What it would look for first.
+        query: String,
+        command: String,
+    },
 }
 
 /// A helper the agent sent out, and where it has been.

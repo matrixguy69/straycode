@@ -19,6 +19,8 @@ use ureq::tls;
 
 /// How long the app waits for the browser.
 pub const WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long one visitor may take to say what it wants.
+const VISIT: Duration = Duration::from_secs(5);
 pub const SITE: &str = "https://openrouter.ai";
 pub const API: &str = "https://openrouter.ai/api/v1";
 
@@ -27,7 +29,7 @@ fn failed(message: impl Into<String>) -> Error {
 }
 
 /// Bytes nobody can guess, from Windows itself.
-fn random(n: usize) -> Result<Vec<u8>> {
+pub(crate) fn random(n: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0u8; n];
     #[cfg(windows)]
     {
@@ -106,6 +108,8 @@ pub struct Came {
     pub code: String,
     /// Who says so, if they say it.
     pub issuer: Option<String>,
+    /// The name the service gave this app, if it gives one in the answer.
+    pub client: Option<String>,
 }
 
 fn decoded(text: &str) -> Option<String> {
@@ -132,15 +136,29 @@ enum Visit {
 }
 
 /// `state`: the word this sign-in was started with. A visit without it is not ours.
-fn visit(mut stream: TcpStream, state: Option<&str>) -> Visit {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+/// `gone`: whether nobody waits any more. A visitor gets a few seconds in all,
+/// however slowly it speaks, so it can't hold up the browser behind it.
+fn visit(
+    mut stream: TcpStream,
+    state: Option<&str>,
+    place: &str,
+    gone: &dyn Fn() -> bool,
+) -> Visit {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    let until = Instant::now() + VISIT;
     let mut head = Vec::new();
     let mut chunk = [0u8; 1024];
     // Only the first line matters; a browser sends it at once.
     while head.len() < 16_384 && !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        if gone() || Instant::now() >= until {
+            return Visit::Other;
+        }
         match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
             Ok(n) => head.extend_from_slice(&chunk[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => break,
         }
     }
     let head = String::from_utf8_lossy(&head);
@@ -151,7 +169,7 @@ fn visit(mut stream: TcpStream, state: Option<&str>) -> Visit {
         .and_then(|l| l.split(' ').next())
         .unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if path != "/callback" {
+    if path != place {
         answer(&stream, "404 Not Found", "");
         return Visit::Other;
     }
@@ -175,6 +193,7 @@ fn visit(mut stream: TcpStream, state: Option<&str>) -> Visit {
             Visit::Code(Came {
                 code,
                 issuer: value("iss").and_then(decoded),
+                client: value("client_id").and_then(decoded),
             })
         }
         _ if value("error").is_some() => {
@@ -201,6 +220,24 @@ pub fn wait_for(
     name: &str,
     state: Option<&str>,
 ) -> Result<Came> {
+    wait_at("/callback", listeners, cancel, until, name, state, &|| {
+        Ok(())
+    })
+}
+
+/// The same for a service that wants another path than `/callback`. `still`:
+/// whether signing in is still allowed. It is asked twice a second.
+pub(crate) fn wait_at(
+    place: &str,
+    listeners: &[TcpListener],
+    cancel: &AtomicBool,
+    until: Instant,
+    name: &str,
+    state: Option<&str>,
+    still: &dyn Fn() -> Result<()>,
+) -> Result<Came> {
+    let gone = || cancel.load(Ordering::Relaxed) || Instant::now() >= until;
+    let mut asked = Instant::now();
     for listener in listeners {
         listener.set_nonblocking(true)?;
     }
@@ -213,13 +250,17 @@ pub fn wait_for(
                 "The sign-in took too long. Try again, and finish it in the browser within 5 minutes.",
             ));
         }
+        if asked.elapsed() >= Duration::from_millis(500) {
+            still()?;
+            asked = Instant::now();
+        }
         let mut idle = true;
         for listener in listeners {
             match listener.accept() {
                 Ok((stream, _)) => {
                     idle = false;
                     let _ = stream.set_nonblocking(false);
-                    match visit(stream, state) {
+                    match visit(stream, state, place, &gone) {
                         Visit::Code(code) => return Ok(code),
                         Visit::Refused => {
                             return Err(failed(format!(
@@ -239,7 +280,7 @@ pub fn wait_for(
     }
 }
 
-fn agent(here: bool) -> ureq::Agent {
+pub(crate) fn agent(here: bool) -> ureq::Agent {
     let mut config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(20)))
@@ -462,6 +503,50 @@ mod tests {
             &cancel,
         );
         assert_eq!(key.unwrap(), "sk-or-v1-six");
+    }
+
+    /// Sends one letter after the other, for 15 seconds at most.
+    fn drip(port: u16) {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..30 {
+                if s.write_all(b"G").is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+    }
+
+    #[test]
+    fn a_slow_visitor_holds_up_nobody() {
+        let never = AtomicBool::new(false);
+        let until = Instant::now() + Duration::from_secs(60);
+        let (listeners, port) = listen().unwrap();
+        drip(port);
+        std::thread::spawn(move || get(port, "/callback?code=good"));
+        let began = Instant::now();
+        let came = wait_for(&listeners, &never, until, "X", None).unwrap();
+        assert_eq!(came.code, "good");
+        assert!(began.elapsed() < Duration::from_secs(8));
+        // Cancel and the end of the time count while it is there.
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (listeners, port) = listen().unwrap();
+        drip(port);
+        let other = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            other.store(true, Ordering::Relaxed);
+        });
+        let began = Instant::now();
+        assert!(wait_for(&listeners, &cancel, until, "X", None).is_err());
+        assert!(began.elapsed() < Duration::from_secs(2));
+        let (listeners, port) = listen().unwrap();
+        drip(port);
+        let began = Instant::now();
+        let soon = began + Duration::from_millis(500);
+        assert!(wait_for(&listeners, &never, soon, "X", None).is_err());
+        assert!(began.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

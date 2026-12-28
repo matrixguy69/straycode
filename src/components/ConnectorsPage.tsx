@@ -1,10 +1,11 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { api, type Connector, type ConnectorTool, toAppError } from "../lib/api";
-import { CATALOG, GROUPS, isOnline, type Preset } from "../lib/connectorCatalog";
+import { CATALOG, GROUPS, isHere, isOnline, type Preset } from "../lib/connectorCatalog";
 import { ask, notify } from "../state/actions";
 import { useApp } from "../state/store";
 import { Mark } from "./Mark";
+import { SecretField } from "./SecretField";
 import { field, Group, matchesQuery, Query, Row, SearchField } from "./settingsUi";
 import { Button, Switch } from "./ui";
 
@@ -50,6 +51,9 @@ function One({ c, reload }: { c: Connector; reload: () => void }) {
   const [trying, setTrying] = useState(false);
   const [on, setOn] = useState<boolean | null>(null);
   const [signing, setSigning] = useState(false);
+  const known = CATALOG.find((p) => p.name === c.name);
+  // A key was typed in: there is no page to sign in at again.
+  const keyed = !!known?.key;
   const signIn = async () => {
     setSigning(true);
     setTried(null);
@@ -83,13 +87,15 @@ function One({ c, reload }: { c: Connector; reload: () => void }) {
   return (
     <li className="border-b border-rule py-3 last:border-0">
       <div className="flex items-center gap-3">
-        <Mark id={CATALOG.find((p) => p.name === c.name)?.id ?? "mcp"} name={c.name} />
+        <Mark id={known?.id ?? "mcp"} name={c.name} />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{c.name}</p>
           <p className="truncate font-mono text-sm text-muted" data-tip={c.command}>
             {c.online ? host(c.command) : c.command}
           </p>
-          {c.signed_in && <p className="text-sm text-muted">Signed in</p>}
+          {c.signed_in && (
+            <p className="text-sm text-muted">{keyed ? "Has its key" : "Signed in"}</p>
+          )}
           {c.key_name && <p className="text-sm text-muted">Has its key ({c.key_name})</p>}
         </div>
         <Button
@@ -100,7 +106,7 @@ function One({ c, reload }: { c: Connector; reload: () => void }) {
         >
           Try it
         </Button>
-        {c.online && !signing && (c.signed_in || typeof tried === "string") && (
+        {c.address && !keyed && !signing && (c.signed_in || typeof tried === "string") && (
           <Button kind="quiet" onClick={signIn}>
             Sign in{c.signed_in ? " again" : ""}
           </Button>
@@ -203,9 +209,39 @@ function Ready({
         </button>
         {open && (
           <div id={`${id}-more`} className="fade-in grid gap-3 border-t border-rule p-3">
+            {p.setup && (
+              <div>
+                <p className="font-medium">First, once</p>
+                <ol
+                  aria-label={`What to do before adding ${p.name}`}
+                  className="mt-1 grid list-decimal gap-1 pl-5 text-sm text-pretty marker:text-muted"
+                >
+                  {p.setup.map((step) => (
+                    <li key={step} className="pl-1">
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            {p.careful && (
+              <p className="flex gap-2 rounded-md bg-wing px-3 py-2 text-sm text-pretty">
+                <TriangleAlert
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-muted"
+                />
+                <span>{p.careful}</span>
+              </p>
+            )}
             <div>
               <p className="text-sm text-muted">
-                {p.needs ? "This program will run on your PC:" : "What the agent asks it goes to:"}
+                {isHere(p.command)
+                  ? `The agent talks to ${p.name} on this PC, here:`
+                  : p.needs
+                    ? "This program will run on your PC:"
+                    : "What the agent asks it goes to:"}
               </p>
               <p className="selectable mt-1 rounded-md bg-wing px-3 py-2 font-mono text-sm break-all">
                 {p.command}
@@ -226,13 +262,10 @@ function Ready({
                   {p.key.note}: <span className="selectable break-all">{p.key.page}</span>.
                   Encrypted on this PC, given only to {p.needs ? "this program" : p.name}.
                 </span>
-                <input
+                <SecretField
                   aria-label={`Key for ${p.name}`}
                   value={key}
-                  spellCheck={false}
-                  autoComplete="off"
                   onChange={(e) => setKey(e.target.value)}
-                  className={`${field} h-8 font-mono [-webkit-text-security:disc]`}
                 />
               </label>
             )}
@@ -378,7 +411,7 @@ export function ConnectorsPage() {
           stacked
           htmlFor={id}
           label="Name, and address or command"
-          hint="Either an https address, or the command that starts a program, as its instructions say. Many programs need Node.js, for example: npx -y @modelcontextprotocol/server-everything. A program starts in the open project's folder."
+          hint="Either an https address, or the command that starts a program, as its instructions say. Many programs need Node.js, for example: npx -y @modelcontextprotocol/server-everything. Settings that are no secret can stand in front: DISABLE_TELEMETRY=true npx … A program starts in the open project's folder."
           keywords="add mcp connector server command address url remote online"
         >
           <form
@@ -407,14 +440,11 @@ export function ConnectorsPage() {
               className={`${field} h-8 font-mono text-sm`}
             />
             {online && (
-              <input
+              <SecretField
                 aria-label="Token"
                 value={token}
-                spellCheck={false}
-                autoComplete="off"
                 placeholder="Token, only if it gave you one"
                 onChange={(e) => setToken(e.target.value)}
-                className={`${field} h-8 font-mono text-sm [-webkit-text-security:disc]`}
               />
             )}
             {busy && online && !token && <Waiting name={name} />}

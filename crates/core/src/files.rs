@@ -268,7 +268,12 @@ pub fn delete(project: &Project, rel: &str) -> Result<()> {
             "Links are not deleted from here, to protect what they point to. Use File Explorer.",
         ));
     }
-    trash::delete(&path).map_err(|e| {
+    recycle(&path)
+}
+
+/// Only for a path that was checked: see `delete` and `sample::removable`.
+pub fn recycle(path: &Path) -> Result<()> {
+    trash::delete(path).map_err(|e| {
         Error::new(
             ErrorCode::Io,
             format!("It could not be moved to the Recycle Bin. ({e})"),

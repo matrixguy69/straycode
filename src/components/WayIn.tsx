@@ -1,7 +1,16 @@
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api, type KnownService, type Service, toAppError } from "../lib/api";
-import { easyModel, guessPc, type Pc, resting, STRENGTH, strength } from "../lib/thinking";
+import {
+  backText,
+  easyModel,
+  guessPc,
+  type Pc,
+  resting,
+  STRENGTH,
+  strength,
+  whenBack,
+} from "../lib/thinking";
 import {
   checkOllama,
   getOllama,
@@ -35,11 +44,11 @@ export function useStrength() {
   return pc === undefined ? null : strength(pc);
 }
 
-const age = (k: KnownService | undefined) =>
+export const age = (k: KnownService | undefined) =>
   k?.minimum_age ? `${k.minimum_age} or older` : undefined;
 
 /** One way to think: its name, for whom it is, and one honest sentence. */
-function Way({
+export function Way({
   name,
   tag,
   text,
@@ -88,6 +97,7 @@ export type Step = "free" | "here" | "account";
 export function Ways({ open, rest = [] }: { open: (step: Step) => void; rest?: Service[] }) {
   const services = useApp((s) => s.services);
   const strong = useStrength();
+  const today = useApp((s) => s.today);
   const kilo = services?.known.find((k) => k.id === "kilo");
   const router = services?.known.find((k) => k.id === "openrouter");
   const off = !!services?.local_only;
@@ -105,7 +115,7 @@ export function Ways({ open, rest = [] }: { open: (step: Step) => void; rest?: S
             off
               ? OFF
               : again
-                ? `${kilo.name} said its free amount is used up. It didn't say when it comes back.`
+                ? `Its free amount is used up. ${backText(kilo.name, whenBack("kilo", today))}`
                 : `No account. What you write goes to ${kilo.name}, and free use has a limit.`
           }
           disabled={off}
@@ -207,11 +217,14 @@ function ByService({
   connect,
   word,
   waiting,
+  facts,
   children,
 }: {
   service: KnownService;
   connect: (agreed: boolean, training: boolean) => Promise<Service>;
   word: string;
+  /** What it means, in place of the long list. */
+  facts?: ReactNode;
   /** Something is open in the browser, and can be given up. */
   waiting?: { text: string; stop: () => void };
   children?: ReactNode;
@@ -239,7 +252,7 @@ function ByService({
   };
   return (
     <div className="grid gap-4">
-      <PlainFacts service={k} />
+      {facts ?? <PlainFacts service={k} />}
       <div className="grid gap-2 rounded-md border border-rule p-3">
         <Consent
           service={k}
@@ -252,7 +265,7 @@ function ByService({
           }
         />
       </div>
-      {k.minimum_age && !agreed && (
+      {!facts && k.minimum_age && !agreed && (
         <p className="text-sm text-pretty text-muted">
           If you are younger, go back and choose On this PC, or Not now.
         </p>
@@ -286,10 +299,19 @@ export function WayIn() {
   const models = useModels();
   const today = useApp((s) => s.today);
   const settings = useApp((s) => s.settings);
-  const [step, setStep] = useState<Step | null>(null);
+  /** Null is the page it opened with. */
+  const [step, setStep] = useState<Step | "ways" | null>(null);
   const known = models.services?.known;
   const kilo = known?.find((k) => k.id === "kilo");
   const router = known?.find((k) => k.id === "openrouter");
+  const { services } = models;
+  // Nothing was ever connected: one question and one button instead of three ways.
+  // Decided once, or the page would change while a sign-in is being tried.
+  const asks = useRef<boolean | null>(null);
+  if (services && asks.current === null)
+    asks.current = !!kilo && !services.local_only && !services.connected.some((s) => !s.local);
+  const trying = step === null && !!asks.current;
+  const listing = step === "ways" || (step === null && !asks.current);
   const rest = resting(models, today);
   const ready = easyModel(models, today, settings) !== null;
   const sent = useRef(false);
@@ -323,7 +345,7 @@ export function WayIn() {
   };
   const back = () => {
     if (step === "account") void api.cancelSignIn().catch(() => {});
-    setStep(null);
+    setStep(asks.current && step !== "ways" ? "ways" : null);
   };
   const title =
     step === "free"
@@ -332,7 +354,9 @@ export function WayIn() {
         ? "On this PC"
         : step === "account"
           ? "With your account"
-          : "Pick a brain for the cat";
+          : trying
+            ? "Want to try the AI now?"
+            : "Pick a brain for the cat";
   const worn = rest.find((s) => s.id === "kilo");
 
   return (
@@ -366,14 +390,43 @@ export function WayIn() {
           </IconButton>
         </header>
         <div key={step} className="fade-in min-h-0 overflow-y-auto px-6 pt-1 pb-6">
-          {step === null && (
+          {trying && kilo && (
+            <ByService
+              service={kilo}
+              word="Try it now"
+              connect={(agreed) => connectWithoutKey(kilo.id, agreed)}
+              facts={
+                <div className="grid gap-3 text-pretty text-muted">
+                  <p>Free, no account. Your idea is saved, and the cat starts on it right away.</p>
+                  <p>
+                    What you write, the pictures you add and what is in your game go to {kilo.name}
+                    {kilo.country ? ` (${kilo.country})` : ""}. The companies behind it may keep
+                    that and learn from it, so write nothing private. Free use is limited, and{" "}
+                    {kilo.name} doesn't say how much.
+                  </p>
+                  <p>
+                    {kilo.minimum_age ? `Under ${kilo.minimum_age}? ` : ""}Playing and changing
+                    games needs no AI, and one on this PC is for any age.{" "}
+                    <button type="button" className={linkStyle} onClick={() => setStep("ways")}>
+                      Other ways
+                    </button>
+                  </p>
+                </div>
+              }
+            >
+              <Button big onClick={notNow}>
+                Not now
+              </Button>
+            </ByService>
+          )}
+          {listing && (
             <>
               <p className="mb-4 text-pretty text-muted">
                 {rest.length
-                  ? `The free amount at ${rest.map((s) => s.name).join(" and ")} is used up for now. Your idea is saved, and it starts as soon as there is another way.`
+                  ? `The free amount at ${rest.map((s) => s.name).join(" and ")} is used up for now. ${rest.map((s) => backText(s.name, whenBack(s.id, today))).join(" ")} Your idea is saved, and it starts as soon as there is another way.`
                   : "The cat needs a brain to make this. Your idea is saved, and it starts as soon as there is one."}
               </p>
-              <Ways open={setStep} rest={rest} />
+              <Ways open={(to) => setStep(to === "free" && asks.current ? null : to)} rest={rest} />
               <div className="mt-4 flex items-center justify-between gap-4">
                 <p className="text-sm text-pretty text-muted">
                   {kilo?.minimum_age &&
@@ -388,8 +441,8 @@ export function WayIn() {
             (worn ? (
               <div className="grid gap-4">
                 <p className="text-pretty text-muted">
-                  {kilo.name} said its free amount is used up, and didn't say when it comes back.
-                  You can try again now. If it says no once more, what you wrote stays.
+                  The free amount is used up. {backText(kilo.name, whenBack(kilo.id, today))} You
+                  can try again now. If it says no once more, what you wrote stays.
                 </p>
                 <div>
                   <Button kind="primary" big onClick={() => send(true)}>

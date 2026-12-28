@@ -131,7 +131,7 @@ export function CopyButton({
   );
 }
 
-/** Blue when on, so one look is enough. */
+/** In the app's own colour when on, so one look is enough. */
 export const Switch = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input
     type="checkbox"

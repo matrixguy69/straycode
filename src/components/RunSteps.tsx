@@ -26,6 +26,7 @@ import {
   Redo2,
   Search,
   Share2,
+  Square,
   SquareTerminal,
   Undo2,
   X,
@@ -50,6 +51,7 @@ import { plainAnswer, plainFacts, plainSteps } from "../lib/playSteps";
 import { lessMotion, useSmoothText } from "../lib/smooth";
 import { sources } from "../lib/sources";
 import { useSteady } from "../lib/steady";
+import { limitOf } from "../lib/thinking";
 import { count, duration, short } from "../lib/time";
 import {
   changeDraft,
@@ -63,6 +65,7 @@ import {
 } from "../state/actions";
 import {
   answerStep,
+  endCommand,
   forkMessage,
   forkTask,
   isActive,
@@ -73,6 +76,7 @@ import {
 import {
   AUTO,
   findModel,
+  needsConnecting,
   needsTraining,
   offersAuto,
   placeOf,
@@ -83,10 +87,12 @@ import { openPanel } from "../state/panel";
 import { get, hasFolder, mayStart, set, settled, useApp } from "../state/store";
 import { Diff, linesChanged, Stat } from "./Diff";
 import { FileIcon } from "./FileIcon";
+import { ASKS_KEY, KeyCard } from "./KeyCard";
 import { Menu } from "./Menu";
 import { Shot, Thumb } from "./Pictures";
+import { ProgramCard, showsCard } from "./ProgramCard";
 import { Prose } from "./Prose";
-import { Exact, Exactly, PlainQuestion } from "./play/PlainQuestion";
+import { Exact, Exactly, PlainQuestion, Wider } from "./play/PlainQuestion";
 import { Trouble } from "./play/Trouble";
 import { Button, CopyButton, IconButton, linkStyle, MiniCat } from "./ui";
 
@@ -288,9 +294,16 @@ function Edited({ body, task }: { body: ToolBody; task: number }) {
   );
 }
 
-function Ran({ body, live }: { body: ToolBody; live: Live | null }) {
+function Ran({ task, body, live }: { task: number; body: ToolBody; live: Live | null }) {
   const { outcome } = body;
   const running = body.state === "running";
+  const [ending, setEnding] = useState(false);
+  const end = async () => {
+    const project = get().project?.id;
+    if (project === undefined) return;
+    setEnding(true);
+    if (!(await endCommand(project, task))) setEnding(false);
+  };
   const ok = outcome?.ending === "finished" && outcome.exit === 0;
   const result = running ? (
     <span className="text-sm">
@@ -302,7 +315,7 @@ function Ran({ body, live }: { body: ToolBody; live: Live | null }) {
     <span className="shrink-0 text-sm text-danger">
       {outcome?.ending === "timed_out"
         ? `Ended after ${duration(outcome.ms)}`
-        : outcome?.ending === "stopped"
+        : outcome?.ending === "stopped" || outcome?.output.includes("[The user ended this command.")
           ? "Stopped"
           : `Failed, exit code ${outcome?.exit ?? "unknown"}`}
     </span>
@@ -320,6 +333,13 @@ function Ran({ body, live }: { body: ToolBody; live: Live | null }) {
     >
       <Panel>
         <Output text={running ? (live?.output ?? "") : (outcome?.output ?? body.result)} />
+        {running && (
+          <div className="border-t border-rule p-1">
+            <Button kind="quiet" busy={ending} onClick={end}>
+              <Square size={12} strokeWidth={1.75} fill="currentColor" /> Stop only this command
+            </Button>
+          </div>
+        )}
         {!!body.touched?.length && (
           <p className="border-t border-rule px-3 py-2 text-sm text-muted">
             This command changed {body.touched.join(", ")}. Undo does not cover that.
@@ -384,8 +404,18 @@ function look(b: ToolBody): { icon: LucideIcon; verb: string; target: string; pl
     }
     case "use_skill":
       return { icon: BookOpen, verb: "Read the skill", target: String(a.name ?? "") };
+    // The second name is from before 0.3.1.
+    case "find_tools":
     case "find_connector_tools":
-      return { icon: Plug, verb: "Looked for tools:", target: String(a.words ?? ""), plain: true };
+      return {
+        icon: Plug,
+        verb: "Looked for tools:",
+        target: String(a.what ?? a.words ?? ""),
+        plain: true,
+      };
+    case "connect_program":
+    case "install_program":
+      return { icon: Plug, verb: b.title, target: "" };
     case "read_web_page":
       return { icon: Globe, verb: "Read", target: String(a.url ?? "") };
     case "remember":
@@ -487,6 +517,7 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
         </pre>
       )}
       {question.why && <p className="border-t border-rule px-4 py-2 text-muted">{question.why}</p>}
+      <Wider question={question} />
       <div className="border-t border-rule p-2">
         {refusing ? (
           <form
@@ -540,6 +571,24 @@ function Question({ task, step, body }: { task: number; step: number; body: Tool
                   : isConnector(body)
                     ? "Always allow this tool here"
                     : "Allow all edits in this run"}
+              </Button>
+            )}
+            {question.alike && (
+              <Button
+                busy={sent === "alike"}
+                disabled={!!sent}
+                onClick={() => reply({ answer: "alike" })}
+              >
+                Always for files like these
+              </Button>
+            )}
+            {!!question.together?.length && (
+              <Button
+                busy={sent === "together"}
+                disabled={!!sent}
+                onClick={() => reply({ answer: "together" })}
+              >
+                Allow all {question.together.length} steps
               </Button>
             )}
             <Button kind="quiet" disabled={!!sent} onClick={() => setRefusing(true)}>
@@ -878,6 +927,8 @@ function Ending({
   });
   const router = useApp((s) => s.services?.connected.find((c) => c.router));
   const canAuto = !!findModel(useModels(), AUTO)?.usable;
+  const today = useApp((s) => s.today);
+  const limit = limitOf(run, today);
   return (
     <div className="mt-1">
       {run.state !== "done" && (
@@ -886,15 +937,19 @@ function Ending({
           {run.note && <p className="selectable mt-0.5 text-muted">{run.note}</p>}
           {newest && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {/no longer accepts your key|doesn't accept the key/.test(run.note ?? "") &&
-                run.model.includes("::") && (
-                  <Button
-                    kind="primary"
-                    onClick={() => set({ connecting: run.model.split("::")[0] ?? null })}
-                  >
-                    Connect again
-                  </Button>
-                )}
+              {limit && (
+                <Button kind="primary" onClick={() => set({ limit: { task, ...limit } })}>
+                  See the ways on
+                </Button>
+              )}
+              {needsConnecting(run) && (
+                <Button
+                  kind="primary"
+                  onClick={() => set({ connecting: run.model.split("::")[0] ?? null })}
+                >
+                  Connect again
+                </Button>
+              )}
               {needsTraining(run, router) && router && (
                 <Button
                   kind="primary"
@@ -1417,7 +1472,7 @@ function LookedAt({ body }: { body: ToolBody }) {
           {all.map((f) => (
             <FactLine key={f.text} fact={f} />
           ))}
-          {seen.errors.map((e) => (
+          {[...seen.errors, ...(seen.odd ?? [])].map((e) => (
             <li key={e} className="selectable pl-6 font-mono break-words text-muted">
               {e}
             </li>
@@ -1699,11 +1754,14 @@ const StepView = memo(function StepView({
         </p>
       );
     case "tool":
+      if (showsCard(body)) return <ProgramCard task={task} step={id} body={body} />;
+      if (body.state === "waiting" && body.call.name === ASKS_KEY)
+        return <KeyCard task={task} step={id} body={body} />;
       if (body.state === "waiting") return <Question task={task} step={id} body={body} />;
       if (body.helper && body.state !== "refused")
         return <HelperCat body={body} helper={body.helper} />;
       if (body.command && (body.outcome || body.state === "running")) {
-        return <Ran body={body} live={live} />;
+        return <Ran task={task} body={body} live={live} />;
       }
       if (body.call.name === "start_program" && body.state !== "refused") {
         const failed = body.state === "failed";
@@ -1744,6 +1802,18 @@ const StepView = memo(function StepView({
         <Action {...look(body)}>
           <Panel>
             {searched(body) !== null && <Sources text={body.result} />}
+            {!!body.pictures?.length && (
+              <div className="flex flex-wrap gap-2 border-b border-rule p-3">
+                {body.pictures.map((name, i) => (
+                  <Shot
+                    key={name}
+                    name={name}
+                    label={`Picture ${i + 1} from ${body.title}`}
+                    className="w-60 max-w-full rounded-md"
+                  />
+                ))}
+              </div>
+            )}
             <Output text={body.result} />
           </Panel>
         </Action>
@@ -1934,7 +2004,7 @@ function PlainRun({ task, run, steps, from, live, files, newest, cut, aside }: R
   for (const s of steps) {
     if (s.id < from) continue;
     const b = s.body;
-    if (b.kind === "tool" && b.state === "waiting") {
+    if (b.kind === "tool" && (b.state === "waiting" || showsCard(b))) {
       flush();
       out.push(<PlainQuestion key={s.id} task={task} step={s.id} body={b} />);
     } else if (b.kind === "tool" || b.kind === "thought") {

@@ -49,12 +49,15 @@ pub enum Action {
         paths: Vec<String>,
     },
     Change(Vec<FileChange>),
+    /// `folder` is where in the project it runs, "" for the top.
     Command {
+        folder: String,
         line: String,
         words: Vec<String>,
     },
     /// Starts something that keeps running.
     Start {
+        folder: String,
         line: String,
         words: Vec<String>,
     },
@@ -62,7 +65,8 @@ pub enum Action {
     StopPrograms {
         line: Option<String>,
     },
-    /// A page of the project, opened in a browser nobody sees.
+    /// A page of the project, or the address of a program started here, opened
+    /// in a browser nobody sees.
     Look {
         page: String,
     },
@@ -171,20 +175,20 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "run_command",
             "Run one program in the project folder and read its output, such as npm test. No shell: no &&, pipes or redirects. It has to end by itself; use start_program for servers.",
-            json!({ "command": text("The program and its arguments") }),
+            json!({ "command": text("The program and its arguments"), "folder": text("Only if not the top") }),
             &["command"],
         ),
         spec(
             "start_program",
             "Start a program that keeps running, such as npm run dev. Returns its first output.",
-            json!({ "command": text("The program and its arguments") }),
+            json!({ "command": text("The program and its arguments"), "folder": text("Only if not the top") }),
             &["command"],
         ),
         spec(
             LOOK,
-            "Open a page of this project in a browser and get its errors, buttons that do nothing and whether it fits on a phone.",
-            json!({ "path": path() }),
-            &["path"],
+            "Open a page of this project, or a running program's address, in a browser and get its errors, buttons that do nothing and whether it fits on a phone.",
+            json!({ "path": text("Such as index.html"), "address": text("Such as http://localhost:5173/") }),
+            &[],
         ),
         spec(
             "read_web_page",
@@ -308,6 +312,15 @@ impl Args<'_> {
         }
     }
 
+    /// A command, and the folder it is to run in.
+    fn command(&self, project: &Project) -> Result<(String, String, Vec<String>)> {
+        let line = self.text("command")?.trim().to_string();
+        let words = command::split(&line)?;
+        let folder = command::tidy_folder(&self.opt("folder")?.unwrap_or_default());
+        command::folder(project, &folder)?;
+        Ok((folder, line, words))
+    }
+
     fn path(&self, key: &str) -> Result<String> {
         let path = tidy(&self.text(key)?);
         if path.is_empty() {
@@ -319,7 +332,7 @@ impl Args<'_> {
 
 /// Models write the same path in several ways. This only tidies the spelling;
 /// whether the path is allowed is decided by the sandbox.
-fn tidy(path: &str) -> String {
+pub(super) fn tidy(path: &str) -> String {
     let mut p = path.trim().replace('\\', "/");
     while let Some(rest) = p.strip_prefix("./") {
         p = rest.to_string();
@@ -340,6 +353,19 @@ pub const LITTLE_ROOM: u64 = 8_192;
 
 /// `seen` holds the version of each file the model has read.
 pub fn parse(project: &Project, call: &ToolCall, seen: &HashMap<String, String>) -> Result<Action> {
+    let action = understand(project, call, seen)?;
+    // Every rule that follows goes by names, so there is only one for a file.
+    for path in paths(&action) {
+        project.ensure_real_name(path)?;
+    }
+    Ok(action)
+}
+
+fn understand(
+    project: &Project,
+    call: &ToolCall,
+    seen: &HashMap<String, String>,
+) -> Result<Action> {
     // Some models send the arguments as text that contains JSON.
     let decoded = call
         .args
@@ -466,20 +492,32 @@ pub fn parse(project: &Project, call: &ToolCall, seen: &HashMap<String, String>)
             }])
         }
         "run_command" => {
-            let line = a.text("command")?.trim().to_string();
-            let words = command::split(&line)?;
-            Action::Command { line, words }
+            let (folder, line, words) = a.command(project)?;
+            Action::Command {
+                folder,
+                line,
+                words,
+            }
         }
         "start_program" => {
-            let line = a.text("command")?.trim().to_string();
-            let words = command::split(&line)?;
-            Action::Start { line, words }
+            let (folder, line, words) = a.command(project)?;
+            Action::Start {
+                folder,
+                line,
+                words,
+            }
         }
         LOOK => Action::Look {
             page: {
-                let page = a.path("path")?;
-                project.resolve(&page)?;
-                page
+                let said = a.opt("address")?.or(a.opt("path")?).unwrap_or_default();
+                if said.contains("://") {
+                    crate::running::check(said.trim())?;
+                    said.trim().to_string()
+                } else {
+                    let page = a.path("path")?;
+                    project.resolve(&page)?;
+                    page
+                }
             },
         },
         "check_programs" => Action::CheckPrograms,
@@ -525,7 +563,7 @@ pub fn parse(project: &Project, call: &ToolCall, seen: &HashMap<String, String>)
 /// Every file an action is about.
 pub fn paths(action: &Action) -> Vec<&str> {
     match action {
-        Action::Look { page } => vec![page],
+        Action::Look { page } if !page.contains("://") => vec![page],
         Action::Read { path, .. } | Action::List { path } | Action::Search { path, .. } => {
             vec![path]
         }
@@ -1434,7 +1472,7 @@ mod tests {
             .map(|s| s.name.len() + s.description.len() + s.parameters.to_string().len())
             .sum();
         // They go along with every single question.
-        assert!(size < 5_200, "{size} characters");
+        assert!(size < 5_500, "{size} characters");
     }
 
     #[test]

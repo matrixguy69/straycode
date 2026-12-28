@@ -1,0 +1,93 @@
+{
+  "rooftop-cat": {
+    "w": 304,
+    "h": 190,
+    "frames": 36,
+    "still": 35,
+    "at": [0.2, 0.8]
+  },
+  "night-drive": {
+    "w": 304,
+    "h": 190,
+    "frames": 36,
+    "still": 4,
+    "at": [0.5, 0.8]
+  },
+  "taco-shop": {
+    "w": 224,
+    "h": 140,
+    "frames": 36,
+    "still": 4,
+    "at": [0.7, 1]
+  },
+  "snake": {
+    "w": 320,
+    "h": 200,
+    "frames": 36,
+    "still": 8,
+    "at": [0.5, 0.5]
+  },
+  "pet-cat": {
+    "w": 200,
+    "h": 125,
+    "frames": 36,
+    "still": 2,
+    "at": [0.6, 0.9]
+  },
+  "stream-overlay": {
+    "w": 304,
+    "h": 190,
+    "frames": 36,
+    "still": 0,
+    "at": [0, 0.6]
+  },
+  "flag-quiz": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "school-quiz": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "grade-calculator": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "flashcards": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "about-me": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "habit-tracker": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  },
+  "chat-bot": {
+    "w": 1344,
+    "h": 840,
+    "frames": 1,
+    "still": 0,
+    "at": [0.5, 0]
+  }
+}

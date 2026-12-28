@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grade calculator</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="scene"><canvas id="screen" aria-label="The cat sits on the mark you need"></canvas></div>
+    <main>
+      <header>
+        <h1 id="title">Grade calculator</h1>
+        <p id="so-far"></p>
+      </header>
+
+      <section id="answer" role="status">
+        <b id="big"></b>
+        <p id="words"></p>
+      </section>
+
+      <div class="columns">
+        <section>
+          <h2>Marks so far</h2>
+          <div class="row head" aria-hidden="true"><span>What</span><span>Weight</span><span>Mark</span><span></span></div>
+          <ul id="marks"></ul>
+          <button id="add" class="quiet">Add a mark</button>
+          <p class="hint">Weight: a 2 counts twice as much as a 1. No mark yet? Leave it empty.</p>
+        </section>
+
+        <section>
+          <h2>The last test</h2>
+          <label class="field">It counts <input id="last" inputmode="decimal" maxlength="4" /> % of the grade</label>
+          <div id="goals" role="group" aria-label="The grade you want"></div>
+          <label class="field">Or aim for exactly <input id="own" inputmode="decimal" maxlength="5" placeholder="-" /></label>
+          <label class="what-if">What if I get <b id="guess-mark"></b>?
+            <input id="guess" type="range" />
+            <span id="guess-result"></span>
+          </label>
+        </section>
+      </div>
+    </main>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
+    <script src="grades.js"></script>
+  </body>
+</html>

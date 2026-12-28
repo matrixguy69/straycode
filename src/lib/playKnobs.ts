@@ -1,4 +1,4 @@
-import type { Knob } from "./api";
+import type { Knob, Mood, MoodId } from "./api";
 
 export type { Knob };
 export type KnobValue = Knob["value"];
@@ -30,6 +30,16 @@ export const rebase = (opened: Knob[], before: Knob[], read: Knob[]): Knob[] =>
     const had = before.find((b) => b.id === k.id);
     return was && had && same(had.value, k.value) ? ({ ...k, value: was.value } as Knob) : k;
   });
+
+/** The knobs as they stand in a mood. Those it says nothing about stay. */
+export const inMood = (all: Knob[], { values }: Mood): Knob[] =>
+  all.map((k) => (Object.hasOwn(values, k.id) ? ({ ...k, value: values[k.id] } as Knob) : k));
+
+/** The mood the knobs stand at, or null when somebody went a way of their own. */
+export const moodOf = (moods: Mood[], all: Knob[]): MoodId | null =>
+  moods.find((m) =>
+    Object.entries(m.values).every(([id, v]) => same(all.find((k) => k.id === id)?.value, v)),
+  )?.id ?? null;
 
 /** Rows in which nothing is written are not worth sending. */
 export const filled = (rows: string[][]) => rows.filter((r) => r.some((c) => c.trim()));

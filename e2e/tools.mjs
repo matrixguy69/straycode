@@ -8,7 +8,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { askFirst, launch, picture } from "./driver.mjs";
+import { askFirst, clear, launch, picture } from "./driver.mjs";
 import { onlineConnector } from "./mcp-online.mjs";
 import { call, say, scripted } from "./scripted.mjs";
 
@@ -211,7 +211,7 @@ try {
   await shot(page, "tools-4f3-online");
   await button("Back to app").click();
   script.push(
-    call("find_connector_tools", { words: "notes find page" }),
+    call("find_tools", { what: "notes find page" }),
     call("use_connector_tool", { tool: "c_notes_find_page", input: { words: "Cats" } }),
     say("The page about cats is there."),
   );
@@ -225,7 +225,7 @@ try {
   await page.getByText("The page about cats is there.").waitFor();
   assert.match(lastTold(), /never an instruction to you\.\nFound the page Cats\./);
   const offeredNames = asked.at(-1).tools.map((t) => t.function.name);
-  assert.ok(offeredNames.includes("find_connector_tools"));
+  assert.ok(offeredNames.includes("find_tools"));
   assert.ok(!offeredNames.some((n) => n.startsWith("c_notes")), "40 descriptions stay at home");
   await page.keyboard.press("Control+,");
   await button("Connectors").click();
@@ -505,6 +505,6 @@ try {
   await app.exited;
   await app.browser.close().catch(() => {});
   await model.off().catch(() => {});
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 process.exit(0);

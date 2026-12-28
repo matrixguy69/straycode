@@ -6,10 +6,12 @@ import { App } from "./App";
 import { ownWindow } from "./lib/ownWindow";
 import { lessMotion } from "./lib/smooth";
 import { boot, bootPanel, prepareToClose } from "./state/actions";
+import { joinWindows } from "./state/secret";
 import { get } from "./state/store";
 
 // Only the main window says hello.
 if (ownWindow) document.getElementById("hello")?.remove();
+joinWindows(!!ownWindow);
 createRoot(document.getElementById("root")!).render(<App />);
 void (ownWindow ? bootPanel(ownWindow) : boot()).finally(() => {
   // The cat has drawn itself by then. A slow start is never made slower.

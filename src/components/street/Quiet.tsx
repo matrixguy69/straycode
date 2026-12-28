@@ -29,7 +29,7 @@ export function Quiet() {
             Or play one right now
           </h2>
           <ul className="grid grid-cols-3 gap-3">
-            {STARTERS.filter((s) => s.group !== "Bots")
+            {STARTERS.filter((s) => s.group !== "Code")
               .slice(0, 3)
               .map((s) => (
                 <li key={s.id}>

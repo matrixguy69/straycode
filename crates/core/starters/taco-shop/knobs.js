@@ -1,3 +1,9 @@
+// Three moods, each a set of values for some of them.
+window.MOODS = {
+  "chill": { "patience": 9, "rush": 2 },
+  "normal": { "patience": 5, "rush": 4 },
+  "insane": { "patience": 2, "rush": 8 }
+};
 // What can be changed beside the game. The app writes the values here.
 window.KNOBS = {
   "name": { "name": "Name of the shop", "kind": "text", "max": 18, "value": "Taco shop" },

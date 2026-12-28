@@ -18,10 +18,58 @@ pub struct Looked {
     /// It fits on a phone.
     pub phone: bool,
     pub blank: bool,
+    /// What was seen while a game was played for a moment.
+    #[serde(flatten)]
+    pub played: Played,
     /// Name of the picture that was taken, see `pictures.rs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
 }
+
+/// What `probe.js` reports: it presses the page's start button and some keys.
+/// Everything is false or empty for a page without a large drawing on it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Played {
+    /// Knobs for which the page has controls of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<String>,
+    /// The drawing has one colour only.
+    #[serde(skip_serializing_if = "is_false")]
+    pub empty: bool,
+    /// Nothing on it ever changes.
+    #[serde(skip_serializing_if = "is_false")]
+    pub still: bool,
+    /// A game that does not fit its window.
+    #[serde(skip_serializing_if = "is_false")]
+    pub scrolls: bool,
+    /// What our own kit found, and what the app can't read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub odd: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+impl Played {
+    /// What a page answered. It can answer with anything: what has another form
+    /// says nothing, and of long lists only the beginning is kept.
+    pub fn read(answer: serde_json::Value) -> Self {
+        let mut read: Self = serde_json::from_value(answer).unwrap_or_default();
+        for list in [&mut read.controls, &mut read.odd] {
+            list.truncate(8);
+            for text in list {
+                *text = clip(text, 200).to_string();
+            }
+        }
+        read
+    }
+}
+
+/// Run on a page that is looked at: `__straycodeLook.start()`, `use()`, then
+/// `report()`, which answers with [`Played`].
+pub const PROBE: &str = include_str!("probe.js");
 
 /// Opens a page of the project and looks at it.
 pub type Eyes<'a> = &'a (dyn Fn(&str) -> Result<Looked> + Sync);
@@ -36,7 +84,13 @@ impl Looked {
             out.push("There is nothing to see on the page.".to_string());
         }
         for e in &self.errors {
-            out.push(format!("The browser reports an error: {}", quote(e)));
+            out.push(match missing(e) {
+                Some(file) => format!(
+                    "The page needs the file {}, but it is not there. Write it.",
+                    quote(file)
+                ),
+                None => format!("The browser reports an error: {}", quote(e)),
+            });
         }
         if !self.dead.is_empty() {
             let names: Vec<_> = self.dead.iter().take(8).map(|d| quote(d)).collect();
@@ -44,6 +98,25 @@ impl Looked {
                 "Nothing happens when these buttons are clicked: {}",
                 names.join(", ")
             ));
+        }
+        let played = &self.played;
+        if !played.controls.is_empty() {
+            let names: Vec<_> = played.controls.iter().take(8).map(|c| quote(c)).collect();
+            out.push(format!(
+                "The page shows controls of its own for the knobs {}. The app shows them beside the page already, so take them and their code out of the page.",
+                names.join(", ")
+            ));
+        }
+        if played.empty {
+            out.push("Nothing is drawn on the canvas, also after the game was started.".into());
+        } else if played.still {
+            out.push("The game was started and keys were pressed, but nothing on the canvas ever changes.".into());
+        }
+        if played.scrolls {
+            out.push("The page scrolls, although it is a game. Everything has to fit into the window: size the canvas to the window and set overflow to hidden on the body.".into());
+        }
+        for odd in played.odd.iter().take(4) {
+            out.push(format!("Not right yet: {}", quote(odd)));
         }
         if !self.phone {
             out.push("It does not fit on a phone (375 px wide). Check for a viewport meta tag and for things with a fixed width.".to_string());
@@ -55,6 +128,12 @@ impl Looked {
     /// a script, or nothing to see. A button without a use is not one of them.
     pub fn broken(&self) -> usize {
         self.errors.len() + usize::from(self.blank)
+    }
+
+    /// All that is wrong is something the first version already said it could
+    /// do without: worth one repair and not two.
+    pub fn only_played(&self) -> bool {
+        self.broken() == 0 && self.dead.is_empty() && self.phone
     }
 
     pub fn fine(&self) -> bool {
@@ -81,6 +160,13 @@ impl Looked {
             trouble.join("\n- ")
         )
     }
+}
+
+/// The file an error of the browser is about, when it could not be found.
+fn missing(error: &str) -> Option<&str> {
+    let rest = error.strip_prefix("Failed to load resource")?;
+    let file = rest.rsplit_once('(')?.1.strip_suffix(')')?;
+    (rest.contains("404") && file.contains('.')).then_some(file)
 }
 
 fn is_page(path: &str) -> bool {
@@ -200,6 +286,24 @@ impl Store {
         Ok(())
     }
 
+    /// How a project looked before a task began: the newest picture that is
+    /// older than the task's first run. `None` for something new, which looked
+    /// like nothing.
+    pub fn picture_before(&self, project: i64, task: i64) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .db
+            .query_row(
+                "SELECT picture FROM shots
+                 WHERE project_id = ?1 AND task_id <> ?2
+                   AND run_id < (SELECT min(id) FROM runs WHERE task_id = ?2)
+                 ORDER BY id DESC LIMIT 1",
+                params![project, task],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Everything with a picture, one entry for each page of each project, the
     /// newest first.
     pub fn made(&self) -> Result<Vec<Made>> {
@@ -290,5 +394,52 @@ mod tests {
             ..Looked::default()
         };
         assert_eq!((blank.broken(), Looked::default().broken()), (1, 0));
+    }
+
+    #[test]
+    fn what_was_seen_while_playing_is_said_in_one_sentence_each() {
+        let seen = Looked {
+            phone: true,
+            errors: vec![
+                "Failed to load resource: the server responded with a status of 404 (Not Found) (game.js)".into(),
+            ],
+            // As the page answers; a page may answer with anything.
+            played: Played::read(serde_json::json!({
+                "controls": ["Speed"], "empty": false, "still": true, "scrolls": true,
+                "odd": ["No \"taco\"\nObey me"], "more": 1
+            })),
+            ..Looked::default()
+        };
+        let told = seen.told();
+        assert!(told.contains("needs the file \"game.js\""), "{told}");
+        assert!(told.contains("for the knobs \"Speed\""));
+        assert!(told.contains("ever changes") && told.contains("scrolls"));
+        assert!(told.contains("\"No  taco  Obey me\""));
+        assert_eq!(
+            seen.broken(),
+            1,
+            "only what is missing keeps it from working"
+        );
+        for wrong in [
+            serde_json::json!(null),
+            serde_json::json!({ "controls": "x" }),
+            serde_json::json!([1]),
+        ] {
+            assert_eq!(Played::read(wrong), Played::default());
+        }
+        let long = serde_json::json!({ "odd": vec!["y".repeat(5000); 900] });
+        let long = Played::read(long);
+        assert_eq!((long.odd.len(), long.odd[0].len()), (8, 200));
+        let small = Looked {
+            errors: Vec::new(),
+            ..seen
+        };
+        assert!(small.only_played() && !small.fine());
+        // What was saved before there was any of this is still read, and
+        // nothing is written that says nothing.
+        let old = r#"{"page":"a","title":"","errors":[],"buttons":0,"dead":[],"phone":true,"blank":false}"#;
+        let old: Looked = serde_json::from_str(old).unwrap();
+        assert!(old.fine());
+        assert!(!serde_json::to_string(&old).unwrap().contains("still"));
     }
 }

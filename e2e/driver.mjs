@@ -18,6 +18,8 @@ export async function launch({
   env = {},
   fold = false,
   coder = true,
+  // The question of the very first start is answered already. With true it is asked.
+  welcome = false,
 }) {
   const started = performance.now();
   // On a computer of GitHub nobody can be disturbed, and it may have no second
@@ -87,14 +89,19 @@ export async function launch({
   page.on("pageerror", (e) => problems.push(String(e)));
   await page.getByRole("button", { name: "Close window" }).waitFor({ timeout: 30_000 });
   // Most suites look at single steps after the work is done, so they stay open.
-  const again = await page.evaluate(async (fold) => {
-    const ask = window.__TAURI_INTERNALS__.invoke;
-    const old = JSON.parse((await ask("startup")).settings ?? "{}");
-    const finished = fold ? "fold" : "open";
-    if ((old.finished ?? "fold") === finished) return false;
-    await ask("save_settings", { json: JSON.stringify({ since: 11, ...old, finished }) });
-    return true;
-  }, fold);
+  const again = await page.evaluate(
+    async ([fold, welcome]) => {
+      const ask = window.__TAURI_INTERNALS__.invoke;
+      const old = JSON.parse((await ask("startup")).settings ?? "{}");
+      const finished = fold ? "fold" : "open";
+      if ((old.finished ?? "fold") === finished && !!old.chosen === !welcome) return false;
+      await ask("save_settings", {
+        json: JSON.stringify({ since: 11, ...old, chosen: !welcome, finished }),
+      });
+      return true;
+    },
+    [fold, welcome],
+  );
   if (again) {
     await page.reload();
     await page.getByRole("button", { name: "Close window" }).waitFor({ timeout: 30_000 });
@@ -102,7 +109,19 @@ export async function launch({
   return { page, browser, child, exited, ms: Math.round(performance.now() - started) };
 }
 
-/** Takes a picture in both themes. Does nothing without a folder. */
+/**
+ * Removes a suite's temporary folder. The app and its web view let go of files
+ * a moment after they are gone, so it is patient, and a folder that stays says
+ * nothing about the app: it never fails a suite.
+ */
+export function clear(folder) {
+  try {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 300 });
+  } catch (e) {
+    console.warn(`left behind: ${folder} (${e.code})`);
+  }
+}
+
 /** The suites want to see each question; the app itself edits without asking at first. */
 export async function askFirst(page) {
   await page.getByRole("button", { name: "Edit automatically", exact: true }).click();
@@ -110,6 +129,7 @@ export async function askFirst(page) {
   await page.getByRole("button", { name: "Ask before edits", exact: true }).waitFor();
 }
 
+/** Takes a picture in both themes. Does nothing without a folder. */
 export async function picture(page, folder, name) {
   if (!folder) return;
   fs.mkdirSync(folder, { recursive: true });

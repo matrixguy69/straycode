@@ -38,6 +38,7 @@ function start() {
   [at, right, row, missed, playing] = [0, 0, 0, [], true];
   hideCard();
   $("#ask").hidden = false;
+  tell("playing", 0, "%");
   ask();
   sound([392, 523]);
 }
@@ -76,6 +77,9 @@ function ask() {
   );
 }
 
+/** How much of the round is right. Rounds of any length can be compared that way. */
+const percent = () => Math.round((right / round.length) * 100);
+
 function choose(text) {
   if (done || !playing) return;
   done = now;
@@ -103,12 +107,14 @@ function choose(text) {
     sound([220, 175], 0.13);
   }
   $("#score").textContent = right;
+  tell("playing", percent(), "%");
 }
 
 function next() {
   at += 1;
   if (at < round.length) return ask();
   playing = false;
+  tell("over", percent(), "%");
   $("#ask").hidden = true;
   $("#count").textContent = "Flags";
   const all = right === round.length;

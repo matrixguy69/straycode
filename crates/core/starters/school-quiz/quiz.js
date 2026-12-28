@@ -87,6 +87,7 @@ function start() {
   hideCard();
   $("#notes").hidden = true;
   $("#ask").hidden = false;
+  tell("playing", 0, "%");
   ask();
   sound([392, 523]);
 }
@@ -145,6 +146,9 @@ function ask() {
   }
 }
 
+/** How much was right at the first try, of all questions. */
+const percent = () => Math.round((Math.max(0, Math.min(at + 1, many) - missed.length) / many) * 100);
+
 function answered(good) {
   if (done || !playing) return;
   const { answer } = round[at];
@@ -167,12 +171,14 @@ function answered(good) {
     sound([220, 175], 0.13);
   }
   $("#score").textContent = right;
+  tell("playing", percent(), "%");
 }
 
 function next() {
   at += 1;
   if (at < round.length) return ask();
   playing = false;
+  tell("over", percent(), "%");
   $("#ask").hidden = true;
   $("#count").textContent = knob("title", "School quiz");
   mood = "happy";

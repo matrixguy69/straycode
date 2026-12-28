@@ -1,0 +1,14 @@
+/* No background: in OBS your game shows through. Colours and sizes are in overlay.js. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+#screen {
+  position: fixed;
+  inset: 0 auto auto 0;
+  image-rendering: pixelated;
+}

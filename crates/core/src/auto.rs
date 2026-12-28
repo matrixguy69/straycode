@@ -61,11 +61,22 @@ const TASTE: &[(&str, f64, f64)] = &[
     ("glm-4.7", 0.0, 0.2),
     ("qwen4", 20.0, 0.3),
     ("gpt-oss", 0.0, -0.5),
+    // Tried by us on 2026-12-28 through Kilo's free models, once each, with "a
+    // snake game where the snake is a cat": Nemotron 3.5 Super made one that
+    // runs in 142 seconds; 3 Nano had an empty box after 243; 3.5 Lightning
+    // was not done after 214.
+    ("nemotron-3.5-super", 0.0, 0.6),
+    ("nemotron-3-nano", 0.0, -0.6),
+    ("nemotron-3.5-lightning", 0.0, -0.3),
 ];
 /// Models below this many billions rarely make a game that runs (same page,
 /// part 3b).
 const TINY: f64 = 10.0;
 const TINY_TASTE: f64 = -0.3;
+/// What an answer here lately is worth.
+const PROVEN: f64 = 0.8;
+/// From here down a model's games are known to be bad.
+const POOR: f64 = -0.6;
 /// From this share of a free amount on, taste no longer speaks for a model.
 const NEARLY_GONE: f64 = 0.8;
 
@@ -277,7 +288,7 @@ impl Candidate {
         let trouble = if self.trouble { 2.0 } else { 0.0 };
         let waits = if self.waits() { 3.0 } else { 0.0 };
         // What answered here lately beats what is only larger on paper.
-        let proven = if self.proven() { 0.8 } else { 0.0 };
+        let proven = if self.proven() { PROVEN } else { 0.0 };
         let shut = if self.shut { 1.5 } else { 0.0 };
         // Answering is not enough: it has to get somewhere, above all with hard work.
         let lost = self.lost * (0.5 + work.weight as f64);
@@ -299,6 +310,11 @@ impl Candidate {
             (None, Some(size)) if size < TINY => TINY_TASTE,
             _ => 0.0,
         }
+    }
+
+    /// Its games are known to be bad, see `TASTE`.
+    fn poor(&self) -> bool {
+        self.taste() <= POOR
     }
 
     /// It answered here lately, and has no trouble now.
@@ -349,6 +365,8 @@ fn whole_service(f: &Failure) -> bool {
         f,
         Failure::UsedUp { .. }
             | Failure::BadKey
+            | Failure::SignInAgain
+            | Failure::PlanLimit
             | Failure::NoCredit
             | Failure::Unreachable
             | Failure::NotRunning
@@ -363,6 +381,8 @@ fn briefly(f: &Failure) -> String {
         Failure::Unreachable => "it can't be reached".into(),
         Failure::NotRunning => "it isn't running".into(),
         Failure::BadKey => "it doesn't accept the key".into(),
+        Failure::SignInAgain => "you are not signed in there any more".into(),
+        Failure::PlanLimit => "your plan's limit is reached".into(),
         Failure::NoCredit | Failure::Costs => "it wants money".into(),
         Failure::ModelMissing => "the model is gone".into(),
         Failure::Silent => "it stopped answering".into(),
@@ -437,11 +457,24 @@ impl Auto {
             .filter(free)
             .max_by(|a, b| score(a).total_cmp(&score(b)))?;
         if !self.work.visible {
-            return Some(best);
+            // Whoever is known to write bad games writes bad bots too, whatever
+            // its size says. For a talk it is good enough.
+            let better = (0..self.all.len()).filter(free).filter(|i| {
+                let c = &self.all[*i];
+                !c.poor() && !c.held_up() && !same(i)
+            });
+            return match self.work.weight > 0 && self.all[best].poor() {
+                true => better
+                    .max_by(|a, b| score(a).total_cmp(&score(b)))
+                    .or(Some(best)),
+                false => Some(best),
+            };
         }
         // Taste only decides among those that are as well off: it never beats
         // success here, a limit, or a company that just refused.
-        let proven = self.all[best].proven();
+        // An answer to "hi" says nothing about games: one that is known to make
+        // bad ones has not proven itself for them.
+        let proven = self.all[best].proven() && !self.all[best].poor();
         (0..self.all.len())
             .filter(free)
             .filter(|i| {
@@ -449,7 +482,11 @@ impl Auto {
                 *i == best || !c.held_up() && !same(i) && (c.proven() || !proven)
             })
             .max_by(|a, b| {
-                let all = |i: &usize| score(i) + self.all[*i].taste();
+                let all = |i: &usize| {
+                    let c = &self.all[*i];
+                    let hollow = if c.proven() && c.poor() { PROVEN } else { 0.0 };
+                    score(i) + c.taste() - hollow
+                };
                 all(a).total_cmp(&all(b))
             })
     }
@@ -464,7 +501,7 @@ impl Auto {
         let reason = if self.all.len() - course.out.len() == 1 {
             "It is the only free model that is ready"
         } else if self.work.visible && c.taste() > 0.0 {
-            "People like the games and pages it makes"
+            "It did well with games and pages before"
         } else if c.size.is_some() && largest {
             "It is the largest free model that is ready"
         } else if c.good > 2 && c.bad == 0 {
@@ -960,7 +997,7 @@ mod tests {
         assert_eq!(name, "a::z-ai/glm-5.3:free");
         assert_eq!(
             why,
-            "This looks like something new to make. People like the games and pages it makes."
+            "This looks like something new to make. It did well with games and pages before."
         );
         // For everything else the size counts as before.
         assert_eq!(pick(HARD, all()).0, "a::openai/gpt-oss-120b:free");
@@ -975,6 +1012,47 @@ mod tests {
         // A tiny one of a good family gets no praise.
         assert!(model("here", "qwen4:4b", vec![]).taste() < 0.0);
         assert!(model("here", "qwen4:35b", vec![]).taste() > 0.0);
+    }
+
+    /// Seen in real use: a small one had answered "hi" and then got the game
+    /// too, and made an empty box.
+    #[test]
+    fn a_weak_one_that_said_hi_does_not_get_the_game() {
+        let mut nano = model("kilo", "nvidia/nemotron-3-nano-omni-30b-a3b:free", vec![]);
+        nano.good = 6;
+        nano.seconds = Some(2.0);
+        let all = vec![
+            nano,
+            model("kilo", "nvidia/nemotron-3.5-lightning:free", vec![]),
+            model("kilo", "nvidia/nemotron-3.5-super-vl:free", vec![]),
+        ];
+        assert_eq!(
+            ask(&Auto::new(GAME, all), "go").0.unwrap().text,
+            "kilo::nvidia/nemotron-3.5-super-vl:free"
+        );
+    }
+
+    /// "make a discord bot" went to the small one because of the size in its name.
+    #[test]
+    fn a_weak_one_writes_no_code_while_a_better_one_is_free() {
+        let all = || {
+            vec![
+                model("kilo", "nvidia/nemotron-3-nano-omni-30b-a3b:free", vec![]),
+                model("kilo", "nvidia/nemotron-3.5-super-vl:free", vec![]),
+            ]
+        };
+        let pick = |text: &str, all| ask(&Auto::new(classify(text), all), "go").0.unwrap().text;
+        let bot = "make a discord bot that says hello and run it";
+        assert!(!classify(bot).visible);
+        assert_eq!(pick(bot, all()), "kilo::nvidia/nemotron-3.5-super-vl:free");
+        // Alone, or when the better one has trouble, it still has to do.
+        let mut tired = all();
+        tired[1].trouble = true;
+        assert!(pick(bot, tired).contains("nano"));
+        tired = all();
+        tired.pop();
+        assert!(pick(bot, tired).contains("nano"));
+        assert!(pick("hi", all()).contains("nano"));
     }
 
     #[test]
@@ -1261,6 +1339,10 @@ mod tests {
         };
         insert("openrouter", "https://openrouter.ai/api/v1");
         insert("own-1", "https://somewhere.invalid/v1");
+        // Not even with a list that calls a model free.
+        insert("chatgpt", "https://api.openai.com/v1");
+        insert("anthropic", "https://api.anthropic.com/v1");
+        insert("opencode", "https://opencode.ai/inference/openai/v1");
         insert("own-2", "http://localhost:9/v1");
         let names = || -> Vec<String> {
             let auto = open(&store, &keys, "hi", 16_384).unwrap();

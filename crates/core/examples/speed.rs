@@ -54,6 +54,8 @@ fn read(i: usize) -> Body {
         left_out: 0,
         touched: vec![],
         helper: None,
+        card: None,
+        pictures: Vec::new(),
         looked: None,
     }))
 }

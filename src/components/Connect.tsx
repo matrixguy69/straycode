@@ -1,10 +1,12 @@
 import { X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import { api, type KnownService, toAppError } from "../lib/api";
+import { api, type KnownService, type Service, toAppError } from "../lib/api";
 import { count } from "../lib/time";
 import { loadServices, notify } from "../state/actions";
 import { set, useApp } from "../state/store";
+import { accountText, ManageUsage, useChatGpt } from "./ChatGpt";
 import { useModal } from "./Overlays";
+import { SecretField } from "./SecretField";
 import { field } from "./settingsUi";
 import { Button, Checkbox, IconButton, linkStyle } from "./ui";
 
@@ -39,15 +41,48 @@ function Field({
 
 /** What the user says yes to, in the same words wherever a service is connected. */
 const agreement = (k: KnownService) =>
-  `${k.minimum_age ? `I am ${k.minimum_age} or older and` : "I"} accept ${k.name}'s terms${k.access === "paid" ? `, and I know it charges my account for every request` : k.free_trains ? ", and I know that the companies behind its free models may learn from my text" : ""}`;
+  `${k.minimum_age ? `I am ${k.minimum_age} or older and` : "I"} accept ${k.name}'s terms${k.id === "chatgpt" ? ", and I know that it uses up my own ChatGPT plan" : k.access === "paid" ? `, and I know it charges my account for every request` : k.free_trains ? ", and I know that the companies behind its free models may learn from my text" : ""}`;
+
+/** Where the age is not simply the service's own rule, whose it is. */
+const AGE_RULES: Record<string, string> = {
+  chatgpt: "That is a rule of this app.",
+  anthropic: "That is a rule of this app. Anthropic's terms say the API is not for consumer use.",
+  opencode: "OpenCode's own pages disagree about the age, so this app takes the stricter one.",
+};
 
 /** Who may use a service. Its own rule, never softened. */
 const whoMay = (k: KnownService) =>
-  k.minimum_age
-    ? `Only people aged ${k.minimum_age} or older. That is ${k.name}'s own rule, and this app can't change it.`
-    : k.terms_unread
-      ? "We could not read its terms ourselves. Read them before you connect. If you are not an adult, ask a parent or guardian first."
-      : "We found no age limit in its terms. If you are not an adult, ask a parent or guardian first.";
+  k.minimum_age && AGE_RULES[k.id]
+    ? `Only people aged ${k.minimum_age} or older. ${AGE_RULES[k.id]}`
+    : k.minimum_age
+      ? `Only people aged ${k.minimum_age} or older. That is ${k.name}'s own rule, and this app can't change it.`
+      : k.terms_unread
+        ? "We could not read its terms ourselves. Read them before you connect. If you are not an adult, ask a parent or guardian first."
+        : "We found no age limit in its terms. If you are not an adult, ask a parent or guardian first.";
+
+/** What it costs, for people who do not code. The others read the longer words of the catalogue. */
+const PLAIN_COSTS: Record<string, string> = {
+  chatgpt:
+    "It uses up your own ChatGPT plan, and your ChatGPT credits if you allow that there. OpenAI decides which plans work.",
+  anthropic:
+    "It charges your account there for everything the cat thinks about. A Claude subscription doesn't count here.",
+  opencode:
+    "Everything the cat thinks about is paid from the credit you bought at OpenCode, which adds a fee when you buy it. Its free models don't work here.",
+};
+
+/** Anthropic sends neither prices nor what was spent. */
+export const NO_COSTS =
+  "Straycode can't show what it costs, because Anthropic doesn't tell it. You see it in your account there.";
+
+/** The service itself calls it a preview. */
+export const PreviewTag = () => (
+  <span
+    data-tip="Its maker calls this a preview: it may change or stop"
+    className="shrink-0 rounded-sm bg-fill px-1.5 text-xs font-normal text-muted"
+  >
+    Preview
+  </span>
+);
 
 /** What a service means for somebody who does not code: who, what is sent, what it costs. */
 export function PlainFacts({ service: k }: { service: KnownService }) {
@@ -73,7 +108,7 @@ export function PlainFacts({ service: k }: { service: KnownService }) {
         <dt>What it costs</dt>
         <dd>
           {k.access === "paid"
-            ? "It charges your account there for everything the cat thinks about."
+            ? `${PLAIN_COSTS[k.id] ?? "It charges your account there for everything the cat thinks about."}${k.id === "anthropic" ? ` ${NO_COSTS}` : ""}`
             : `Nothing. Free use is limited${k.id === "kilo" ? `, and ${k.name} doesn't say how much` : ""}: when it is used up, you wait or choose another way.`}
         </dd>
       </div>
@@ -179,7 +214,9 @@ export function Connect({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const ids = useId();
-  const close = () => set({ connecting: null });
+  /** ChatGPT: signed in to in the browser. There is no key at all. */
+  const chat = facts?.auth_type === "sign_in";
+  const signedIn = useChatGpt(before);
   const local = !facts && near(address);
   const keeps = !!before && (facts ? before.address.includes(account) : address === before.address);
   const title = before
@@ -194,7 +231,18 @@ export function Connect({ id }: { id: string }) {
       ? (!!key.trim() || keeps || facts.key_optional) && (!needsAccount || !!account.trim())
       : !!name.trim() && !!address.trim());
 
+  const chosen = useApp((s) => s.settings.defaultModel);
+  const tellDone = (done: Service) =>
+    notify(
+      coder
+        ? `${done.name} is connected, with ${count(done.models.length, "model")}`
+        : facts?.access === "paid" && !chosen?.startsWith(`${done.id}::`)
+          ? `${done.name} is connected. The cat uses it once you choose it in Settings, Services.`
+          : `${done.name} is connected`,
+    );
+
   const connect = async () => {
+    if (chat) return void (agreed && !waiting && signIn());
     if (!can) return;
     setBusy(true);
     setProblem("");
@@ -213,11 +261,7 @@ export function Connect({ id }: { id: string }) {
         training,
       });
       await loadServices();
-      notify(
-        coder
-          ? `${done.name} is connected, with ${count(done.models.length, "model")}`
-          : `${done.name} is connected`,
-      );
+      tellDone(done);
       close();
     } catch (e) {
       setProblem(toAppError(e).message);
@@ -225,25 +269,33 @@ export function Connect({ id }: { id: string }) {
     }
   };
   /** OpenRouter has its own sign-in for apps: no key to copy. */
-  const canSignIn = facts?.id === "openrouter" && !before;
+  const canSignIn = chat || (facts?.id === "openrouter" && !before);
   /** For people who do not code the sign-in is the one way, until they paste a key. */
-  const onlySignIn = canSignIn && !coder && !key.trim();
+  const onlySignIn = chat || (canSignIn && !coder && !key.trim());
+  /** The box to tick stands above the button, not below it. */
+  const above = chat || !coder;
   const [waiting, setWaiting] = useState(false);
-  const signIn = async () => {
+  /** The core refused, because another ChatGPT account signed in than the one before. */
+  const [other, setOther] = useState(false);
+  const close = () => {
+    // Nobody is there any more to go on with it.
+    if (waiting) void api.cancelSignIn().catch(() => {});
+    set({ connecting: null });
+  };
+  const signIn = async (another = false) => {
     setWaiting(true);
     setProblem("");
     try {
-      const done = await api.signInOpenRouter(agreed, training);
+      const done = await (chat
+        ? api.signInChatGpt(agreed, another)
+        : api.signInOpenRouter(agreed, training));
       await loadServices();
-      notify(
-        coder
-          ? `${done.name} is connected, with ${count(done.models.length, "model")}`
-          : `${done.name} is connected`,
-      );
+      tellDone(done);
       close();
     } catch (e) {
       const error = toAppError(e);
       if (error.code !== "stopped") setProblem(error.message);
+      if (chat && /another (ChatGPT )?account/.test(error.message)) setOther(true);
       setWaiting(false);
     }
   };
@@ -276,15 +328,7 @@ export function Connect({ id }: { id: string }) {
         </>
       }
     >
-      <input
-        aria-label="Key"
-        value={key}
-        spellCheck={false}
-        // Not a password field: the web view would offer to remember it.
-        autoComplete="off"
-        onChange={(e) => setKey(e.target.value)}
-        className={`${field} h-8 font-mono text-sm [-webkit-text-security:disc]`}
-      />
+      <SecretField aria-label="Key" value={key} onChange={(e) => setKey(e.target.value)} />
     </Field>
   );
 
@@ -314,11 +358,20 @@ export function Connect({ id }: { id: string }) {
           >
             {title}
           </h2>
+          {facts?.preview && <PreviewTag />}
           <IconButton label="Close" onClick={close}>
             <X size={16} strokeWidth={1.75} />
           </IconButton>
         </header>
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4">
+          {chat && before && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rule p-3">
+              <p role="status" className="min-w-0 flex-1 basis-52 break-words">
+                {accountText(signedIn)}
+              </p>
+              <ManageUsage />
+            </div>
+          )}
           {facts && !coder && <PlainFacts service={facts} />}
           {facts && coder && (
             <dl className="grid gap-3 [&_dt]:font-medium [&_dd]:text-pretty [&_dd]:text-muted">
@@ -328,7 +381,10 @@ export function Connect({ id }: { id: string }) {
               </div>
               <div>
                 <dt>What it costs</dt>
-                <dd>{facts.cost}</dd>
+                <dd>
+                  {facts.cost}
+                  {facts.id === "anthropic" && ` ${NO_COSTS}`}
+                </dd>
               </div>
               <div>
                 <dt>Who may use it</dt>
@@ -412,28 +468,39 @@ export function Connect({ id }: { id: string }) {
           )}
           {canSignIn && (
             <div
-              className={`grid gap-2 ${coder ? "rounded-md border border-rule p-3" : "order-1"}`}
+              className={`grid gap-2 ${above ? "order-1" : "rounded-md border border-rule p-3"}`}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   kind={key.trim() ? "plain" : "primary"}
                   busy={waiting}
                   disabled={!agreed || busy}
-                  onClick={signIn}
+                  onClick={() => signIn()}
                 >
-                  Sign in with OpenRouter
+                  {chat ? "Continue with ChatGPT" : "Sign in with OpenRouter"}
                 </Button>
-                {waiting && <Button onClick={() => api.cancelSignIn()}>Cancel</Button>}
+                {chat && !waiting && (before || other) && (
+                  <Button disabled={!agreed} onClick={() => signIn(true)}>
+                    Use another account
+                  </Button>
+                )}
+                {waiting && (
+                  <Button onClick={() => void api.cancelSignIn().catch(() => {})}>Cancel</Button>
+                )}
               </div>
-              <p className="text-sm text-pretty text-muted">
-                {agreed
-                  ? "Opens OpenRouter in your browser. Sign in, or make a free account, and allow this app. Then come back here. No key to copy."
-                  : `Tick the box ${coder ? "below" : "above"} first. Then this opens OpenRouter in your browser: sign in or make a free account, and you're done.`}
+              <p role="status" className="text-sm text-pretty text-muted">
+                {waiting
+                  ? `${facts?.name} is open in your browser. Sign in there and allow Straycode, then come back.`
+                  : chat
+                    ? `${agreed ? "Opens" : "Tick the box above first. Then this opens"} ChatGPT in your browser. Sign in there and allow Straycode to use your plan. No key to copy.`
+                    : agreed
+                      ? "Opens OpenRouter in your browser. Sign in, or make a free account, and allow this app. Then come back here. No key to copy."
+                      : `Tick the box ${above ? "above" : "below"} first. Then this opens OpenRouter in your browser: sign in or make a free account, and you're done.`}
               </p>
             </div>
           )}
           {/* Without "I can code" a key nobody needs would only frighten. */}
-          {!coder && (facts?.key_optional || canSignIn) && !before ? (
+          {chat ? null : !coder && (facts?.key_optional || canSignIn) && !before ? (
             <details className="order-2">
               <summary className="text-muted hover:text-text">I have a key of my own</summary>
               <div className="mt-3">{keyField}</div>

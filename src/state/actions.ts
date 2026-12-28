@@ -9,9 +9,11 @@ import {
   type TextFile,
   toAppError,
 } from "../lib/api";
+import { decideMood, moodDecided } from "../lib/freshMood";
 import { glide } from "../lib/glide";
 import { type OwnWindow, ownWindow } from "../lib/ownWindow";
 import { baseName, isWithin, joinPath, movePath, parentOf } from "../lib/paths";
+import { STARTERS } from "../lib/starters";
 import { easyModel } from "../lib/thinking";
 import { buffers } from "./buffers";
 import {
@@ -48,7 +50,7 @@ export function notify(text: string, kind: "info" | "error" = "info") {
 export const dismiss = (id: number) =>
   set((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
 
-const report = (e: unknown) => notify(toAppError(e).message, "error");
+export const report = (e: unknown) => notify(toAppError(e).message, "error");
 
 /** Asks one question at a time. Resolves to null when cancelled. */
 export function ask(request: Omit<DialogRequest, "resolve">) {
@@ -91,25 +93,15 @@ export async function boot() {
     if (!get().project) await openChats();
     // Only now: whoever is quick would be thrown out of what they just opened.
     set({ boot: "ready" });
-    if (before03(s.settings)) {
-      notify("New: the street. Files, Git and models are still here: Settings, I can code.");
-      // Saved with what they have seen now, so this is said once.
-      changeSettings({});
-    }
   } catch (e) {
     set({ boot: { error: toAppError(e).message } });
   }
 }
 
-/** Settings that were kept by 0.2 or older. Without any, the app is new here. */
-export function before03(json: string | null): boolean {
-  if (!json) return false;
-  try {
-    const saved = JSON.parse(json);
-    return typeof saved === "object" && saved !== null && !(saved.since >= 11);
-  } catch {
-    return false;
-  }
+/** Which of the two apps somebody wants. Everything they made stays in both. */
+export function chooseFace(coder: boolean) {
+  changeSettings({ coder, chosen: true });
+  if (get().view !== "settings") set({ view: "agent" });
 }
 
 /** A window with one part of the side panel: only what that part needs. */
@@ -153,11 +145,23 @@ async function applyProtection(on: boolean) {
 
 /** Back to the beginning, except for the layout and the model used last. */
 export function resetSettings() {
-  const { coder, mode, sidebarOpen, sidebarWidth, filesOpen, split, splitDown, panelSide, model } =
-    get().settings;
+  const {
+    coder,
+    chosen,
+    mode,
+    sidebarOpen,
+    sidebarWidth,
+    filesOpen,
+    split,
+    splitDown,
+    panelSide,
+    model,
+  } = get().settings;
   changeSettings({
     ...defaultSettings,
     coder,
+    // Or the question of the first start would come again.
+    chosen,
     mode,
     sidebarOpen,
     sidebarWidth,
@@ -167,6 +171,22 @@ export function resetSettings() {
     panelSide,
     model,
   });
+}
+
+/**
+ * Forgets all best scores. Says in how many games there were any, or null when
+ * it did not work. Pages that are open are loaded anew.
+ */
+export async function clearScores(): Promise<number | null> {
+  try {
+    return await api.clearScores();
+  } catch (e) {
+    report(e);
+    return null;
+  } finally {
+    // The previews may be over even when it failed after that.
+    set((s) => ({ cleared: s.cleared + 1 }));
+  }
 }
 
 /** One step bigger or smaller, or back to normal with 0. */
@@ -332,6 +352,8 @@ export async function switchProject(
     task?: number | null;
     /** What is written in the box for something new comes along. */
     carry?: boolean;
+    /** The user stays on the page they are on. */
+    stay?: boolean;
   } = {},
 ): Promise<boolean> {
   if (get().opening || !(await settleUnsaved(get().tabs))) return false;
@@ -381,7 +403,7 @@ export async function switchProject(
       programs: [],
       project,
       // Whoever went somewhere else meanwhile stays there.
-      view: get().view === view ? "agent" : get().view,
+      view: get().view === view && !then.stay ? "agent" : get().view,
       tabs: w.tabs.map(newTab),
       active: w.active,
       front: w.active ? "file" : "info",
@@ -441,10 +463,45 @@ export async function newChat() {
   newTask();
 }
 
-/** Makes a starter in a folder of its own and shows it at once: play first. */
-export async function openStarter(id: string) {
-  if (!(await switchProject(() => api.openStarter(id), { task: null }))) return;
+/**
+ * Puts the mood from the settings on a copy that is as the app wrote it. Never
+ * where somebody turned something, not even back to how it was, unless they ask
+ * for a fresh one.
+ */
+async function startMood({ id, path }: OpenedProject, fresh: boolean) {
+  const { coder, gameMood } = get().settings;
+  if (coder || gameMood === "normal" || (!fresh && moodDecided(path) === "own")) return;
+  try {
+    await api.setMood(id, null, gameMood);
+    decideMood(path, "given");
+  } catch {
+    // It has no moods, like a page.
+  }
+}
+
+/**
+ * Shows a starter at once, play first, in the folder it has already or in one of
+ * its own. `fresh` asks for a copy nobody changed.
+ */
+export async function openStarter(id: string, fresh = false) {
+  const then: { task?: number | null } = { task: null };
+  let changed = false;
+  let given = false;
+  const load = async () => {
+    const opened = await api.openStarter(id, fresh);
+    changed = opened.changed;
+    // What was made one's own goes on where it was left.
+    if (changed) delete then.task;
+    else await startMood(opened, fresh);
+    // Only the app changed it so far.
+    given = changed && moodDecided(opened.path) === "given";
+    return opened;
+  };
+  if (!(await switchProject(load, then))) return;
   set({ starter: id, live: true, front: "live", lent: false });
+  const title = STARTERS.find((s) => s.id === id)?.title ?? "one";
+  if (changed && !(given && !get().tasks.length))
+    notify(`This is your ${title}, with your changes. New one: Starters, Start fresh.`);
   if (get().settings.mode === "task")
     changeSettings({ mode: innerWidth < NARROW ? "code" : "split" });
 }
@@ -501,7 +558,7 @@ async function loadOverview() {
 /** Leaves the project for the chats without a folder. */
 export const closeProject = () => openChats();
 
-export async function forgetProject(id: number, name: string) {
+export async function forgetProject(id: number, name: string, stay = false) {
   const answer = await ask({
     title: `Remove ${name} from the list?`,
     body: "The folder and its files stay where they are. Tasks you saved for it are deleted.",
@@ -509,7 +566,7 @@ export async function forgetProject(id: number, name: string) {
   });
   if (!answer) return;
   try {
-    if (get().project?.id === id && !(await openChats())) return;
+    if (get().project?.id === id && !(await switchProject(api.openChats, { stay }))) return;
     await api.forgetProject(id);
     set({ projects: await api.listProjects() });
     void loadEverywhere();

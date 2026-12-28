@@ -1,3 +1,9 @@
+// Three moods, each a set of values for some of them.
+window.MOODS = {
+  "chill": { "time": 0, "way": "flip" },
+  "normal": { "time": 0, "way": "choose" },
+  "insane": { "time": 15, "way": "type" }
+};
 // What can be changed beside the game. The app writes the values here.
 window.KNOBS = {
   "cards": { "name": "Questions", "kind": "list", "columns": ["Question", "Answer", "Wrong answers"], "max": 60, "value": [

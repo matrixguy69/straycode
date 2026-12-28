@@ -9,6 +9,22 @@ import type { Run, Step } from "./api";
 import { BODY, CAT, INK, inked } from "./brand";
 
 export type Species = "cat" | "bunny" | "slime" | "robot";
+/** Other fur for the cat: which colour takes the place of which. Eyes and nose stay. */
+export const PET_COATS = {
+  ginger: {},
+  grey: { b: "#9fb3c8", d: "#6b829b", l: "#eef4fa" },
+  cream: { b: "#e6dcc8", d: "#ab9a7f", l: "#ffffff" },
+  smoke: { b: "#68647c", d: "#474358", l: "#c3bfd2" },
+} satisfies Record<string, Partial<Record<"b" | "d" | "l", string>>>;
+export type PetCoat = keyof typeof PET_COATS;
+
+/** The pictures of the ginger cat in another coat. */
+export function dyed(all: Pixel[][], coat: PetCoat): Pixel[][] {
+  const swap = new Map(Object.entries(PET_COATS[coat]).map(([part, to]) => [INK[part], to]));
+  if (!swap.size) return all;
+  return all.map((f) => f.map((p) => ({ ...p, colour: swap.get(p.colour) ?? p.colour })));
+}
+
 export type Mood =
   | "idle"
   | "sleeping"

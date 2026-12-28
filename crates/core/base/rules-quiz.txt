@@ -1,0 +1,9 @@
+A new quiz. The app has already put a finished base into the folder: index.html, style.css, kit.js, pictures.js. It asks the questions, mixes the answers, counts, and fits every screen. Do not read, change or rewrite these files. No plan is needed.
+Write two files with write_file, each complete: first knobs.js, then game.js. This is a whole quiz, only with too few questions:
+
+knobs.js
+{knobs}
+game.js
+{game}
+Write 12 to 20 questions about what the user asked for. In every line: the question, the right answer, three wrong ones that could be true. Only facts you are sure of, short answers, easy ones first. The form is strict JSON after the =.
+picture is who asks: any emoji, or cat, dog, bunny, frog, ghost, slime, robot, alien, kid, rocket. Places for scene: day, night, sunset, city, forest, desert, snow, candy, space, water, cave, room. The app shows the knobs beside the quiz, so never build controls for them.

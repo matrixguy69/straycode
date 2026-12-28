@@ -77,6 +77,8 @@ impl Trip<'_> {
             .into_iter()
             .filter(|t| tools::HELPER.contains(&&*t.name))
             .collect();
+        let hidden = crate::envfile::Hidden::of(self.project, "");
+        let question = hidden.hide(&question, false, false);
         let mut messages = vec![
             Message::new(Role::System, system(kind)),
             Message::new(Role::User, question),
@@ -112,6 +114,7 @@ impl Trip<'_> {
                 if let Some(place) = looked {
                     tell(News::Looked(place));
                 }
+                let text = hidden.hide(&text, false, false);
                 let mut answer = Message::new(Role::Tool, text);
                 answer.tool = Some(call.name);
                 messages.push(answer);
@@ -351,7 +354,7 @@ impl Engine<'_> {
                 return Ok(Err(None));
             }
             Verdict::Ask { why, always } => {
-                step.question = Some(super::Question { why, always });
+                step.question = Some(super::Question::new(why, always));
                 match self.ask_user(step)? {
                     Ok((at, _)) => at,
                     Err(end) => return Ok(Err(end)),

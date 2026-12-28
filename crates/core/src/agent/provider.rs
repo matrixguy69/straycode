@@ -150,6 +150,11 @@ pub enum Failure {
     /// A service elsewhere did not answer at all.
     Unreachable,
     BadKey,
+    /// The sign-in is over, or was ended at the service.
+    SignInAgain,
+    /// The limit of the person's own plan at the service, or the one they set
+    /// there for this app. The service does not say which, nor until when.
+    PlanLimit,
     NoCredit,
     /// Too many requests. Seconds until it wants to be asked again, if it said so.
     Busy {
@@ -197,6 +202,8 @@ impl Failure {
             Self::OutOfMemory => "memory",
             Self::Unreachable => "unreachable",
             Self::BadKey => "key",
+            Self::SignInAgain => "signed_out",
+            Self::PlanLimit => "plan_limit",
             Self::NoCredit => "credit",
             Self::Busy { .. } => "busy",
             Self::UsedUp { .. } => "used_up",
@@ -229,6 +236,8 @@ impl Failure {
             Self::OutOfMemory => format!("{model} needs more memory than this PC has free. Close other programs or pick a smaller model."),
             Self::Unreachable => format!("{provider} can't be reached. Check your internet connection, then continue. Nothing was lost."),
             Self::BadKey => format!("{provider} doesn't accept the key. It may be wrong, expired or switched off. Enter it again in Settings."),
+            Self::SignInAgain => format!("You are not signed in to {provider} any more. Sign in again in Settings, Services, then continue. Nothing was lost."),
+            Self::PlanLimit => format!("{provider} says a usage limit is reached: the one of your plan, or the one you set there for this app. It did not say when it ends. Look at your usage there, or pick another model and continue. Nothing was lost."),
             Self::NoCredit => format!("{provider} says there is not enough credit for this. Pick a free model, or look at your account there."),
             Self::Busy { wait } => {
                 let when = match wait {

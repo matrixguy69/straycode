@@ -38,6 +38,13 @@ export function takeApart(run: Run, steps: Step[]): Finished | null {
   return work.length ? { head, work, end } : null;
 }
 
+/** No idea for the thing itself, but a hint for somebody who has no app like this one. */
+const CHORE = /\bindex\.html\b|\bin (a|your) browser\b|^(open|run|test|check|try|confirm|play)\b/i;
+const idea = (n: string) => {
+  const plain = n.replace(/(?<![.!?])\.$/, "");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+};
+
 /** Ideas the model wrote as "Next: ..." at the end, taken out of the text. */
 export function ideas(text: string): { text: string; next: string[] } {
   const lines = text.trimEnd().split("\n");
@@ -51,7 +58,10 @@ export function ideas(text: string): { text: string; next: string[] } {
   }
   return {
     text: lines.join("\n").trimEnd(),
-    next: next.filter((n) => n.length <= 160).slice(0, 3),
+    next: next
+      .filter((n) => n.length <= 160 && !CHORE.test(n))
+      .slice(0, 3)
+      .map(idea),
   };
 }
 
@@ -59,6 +69,32 @@ export interface Fact {
   ok: boolean;
   text: string;
   detail?: string;
+}
+
+/** What playing it for a moment showed. Nothing where there is nothing to say. */
+function playedFacts({ controls = [], empty, still, scrolls, odd = [] }: Looked): Fact[] {
+  const out: Fact[] = [];
+  const say = (text: string, detail?: string) => out.push({ ok: false, text, detail });
+  if (controls.length) {
+    const names = new Intl.ListFormat("en-GB").format(controls.slice(0, 3));
+    say(
+      controls.length === 1
+        ? `${names} is also a control inside the page`
+        : `${names} are also controls inside the page`,
+    );
+  }
+  // A picture of one colour never changes either: said once.
+  if (empty) say("The game shows only one colour");
+  else if (still) say("Nothing in it ever moves");
+  if (scrolls) say("It does not fit its window");
+  if (odd.length)
+    say(
+      odd.some((o) => o.startsWith("There is no picture called"))
+        ? "A picture in it is missing"
+        : "Something in it is not quite right",
+      odd.join("\n"),
+    );
+  return out;
 }
 
 /** What the app itself saw on the page. Nothing here comes from the model. */
@@ -92,7 +128,7 @@ export function facts(seen: Looked): Fact[] {
   out.push(
     phone ? { ok: true, text: "Fits on a phone" } : { ok: false, text: "Too wide for a phone" },
   );
-  return out;
+  return [...out, ...playedFacts(seen)];
 }
 
 export interface Version {

@@ -218,8 +218,13 @@ export const CARTS: Record<string, string> = {
   "school-quiz": "#3c69b0",
   "about-me": "#b04f70",
   "habit-tracker": "#7a5a1e",
+  "grade-calculator": "#1f6f68",
+  flashcards: "#8a3f66",
+  "stream-overlay": "#6247a8",
 };
 const MORE = ["#7552b8", "#1f7a80", "#a8483e", "#566a2c"];
 export const NEW_CART = "#4a4362";
+/** The one thing to go on with, in front of the games. */
+export const LAST_CART = "#8a5a1c";
 export const cartColour = (id: string) =>
   CARTS[id] ?? MORE[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % MORE.length] ?? NEW_CART;

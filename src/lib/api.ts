@@ -26,6 +26,8 @@ export class AppError extends Error {
 export interface ProjectRow {
   id: number;
   path: string;
+  /** What the user calls it, where they renamed it. */
+  given?: string | null;
   name: string;
   available: boolean;
 }
@@ -211,7 +213,10 @@ export interface Connector {
   /** The command that starts it, or its https address. */
   command: string;
   enabled: boolean;
+  /** On the internet. */
   online: boolean;
+  /** Its line is an address: on the internet, or of a program that runs on this PC. */
+  address: boolean;
   /** The app holds a token for it. The token itself never comes back. */
   signed_in: boolean;
   /** The name its key is given in. The key itself never comes back. */
@@ -284,8 +289,15 @@ export interface ToolBody {
   state: "waiting" | "running" | "done" | "failed" | "refused";
   title: string;
   result: string;
-  question?: { why: string; always: boolean };
-  decision?: "once" | "always" | "before" | "refused";
+  question?: {
+    why: string;
+    always: boolean;
+    /** "Always" is possible for commands like this one: what may differ stands in < >. */
+    alike?: string;
+    /** The steps of a recipe one yes would cover, for this run. */
+    together?: string[];
+  };
+  decision?: "once" | "always" | "alike" | "together" | "before" | "refused";
   files?: FileDiff[];
   command?: string;
   outcome?: {
@@ -300,7 +312,42 @@ export interface ToolBody {
   /** Parts of the proposed change the user did not want. */
   left_out?: number;
   looked?: Looked;
+  /** A program of this PC to connect or to install. */
+  card?: Card;
+  /** Pictures a tool of a connector gave back. */
+  pictures?: string[];
 }
+/** What a question about a program is about. All of it comes from the app's own list. */
+export type Card =
+  | {
+      card: "connect";
+      program: string;
+      name: string;
+      may: string;
+      steps: string[];
+      command: string;
+      /** Where its key is found, if the app does not have it yet. */
+      key?: string;
+    }
+  | {
+      card: "install";
+      program: string;
+      name: string;
+      source: string;
+      /** Empty: only by hand, from the page. */
+      commands: string[];
+      page: string;
+      engine: boolean;
+      loose: boolean;
+    }
+  | {
+      card: "search";
+      name: string;
+      /** What happens to what is searched for. */
+      may: string;
+      query: string;
+      command: string;
+    };
 /** What the app saw when it opened a page. */
 export interface Looked {
   page: string;
@@ -310,6 +357,12 @@ export interface Looked {
   dead: string[];
   phone: boolean;
   blank: boolean;
+  /** Seen while a game was played for a moment. Only there when there is something to say. */
+  controls?: string[];
+  empty?: boolean;
+  still?: boolean;
+  scrolls?: boolean;
+  odd?: string[];
   picture?: string;
 }
 /** Something that was made here, with its picture. */
@@ -333,6 +386,8 @@ export interface Program {
   id: number;
   task: number;
   command: string;
+  /** Where in the project it runs, "" for the top. */
+  folder: string;
   started: number;
   running: boolean;
   exit: number | null;
@@ -386,6 +441,33 @@ export type Knob = KnobBase &
     | { kind: "text"; max: number; value: string }
     | { kind: "list"; columns: string[]; max: number; value: string[][] }
   );
+export type MoodId = "chill" | "normal" | "insane";
+/** Values for some of the knobs of a game, all at once. */
+export interface Mood {
+  id: MoodId;
+  values: Record<string, Knob["value"]>;
+}
+/** How the games of a project went. The numbers were said by its pages. */
+export interface Played {
+  project: number;
+  best: number | null;
+  last: number | null;
+  unit: string;
+  /** Games begun. */
+  rounds: number;
+  /** How often somebody came and did something there. */
+  opened: number;
+  /** When that was last, in milliseconds. */
+  played: number | null;
+}
+/** The folder with everything the person made. */
+export interface Things {
+  path: string;
+  bytes: number;
+  files: number;
+  /** False: there is more, and nobody counted it. */
+  whole: boolean;
+}
 export type StepBody =
   | { kind: "user"; text: string; pictures?: string[] }
   | { kind: "say"; text: string; cut: boolean }
@@ -443,7 +525,7 @@ export type AgentEvent = { task: number } & (
   | { type: "live"; live: Live }
 );
 export type Answer =
-  | { answer: "yes" | "always" }
+  | { answer: "yes" | "always" | "alike" | "together" }
   | { answer: "parts"; parts: number[] }
   | { answer: "no"; reason: string };
 export interface ModelView {
@@ -519,6 +601,10 @@ export interface KnownService {
   terms_unread: boolean;
   country: string | null;
   group: "maker" | "open" | "many" | "europe" | "private" | null;
+  /** sign_in: only through the browser, there is no key. */
+  auth_type: "api_key" | "none" | "sign_in" | null;
+  /** The service itself calls this a preview, so it may change or stop. */
+  preview: boolean;
 }
 export interface Services {
   connected: Service[];
@@ -586,7 +672,8 @@ export const api = {
   /** A new folder in the user's documents. With `chat`, that chat goes on there. */
   makeProject: (name: string, chat: number | null) =>
     call<OpenedProject>("make_project", { name, chat }),
-  openStarter: (starter: string) => call<OpenedProject>("open_starter", { starter }),
+  openStarter: (starter: string, fresh = false) =>
+    call<OpenedProject & { changed: boolean }>("open_starter", { starter, fresh }),
   settleChat: (chat: number, project: number) => call<void>("settle_chat", { chat, project }),
   openPanel: (panel: string, id: number, task: number | null) =>
     call<void>("open_panel", { panel, id, task }),
@@ -598,6 +685,12 @@ export const api = {
   openSample: () => call<OpenedProject>("open_sample"),
   openProject: (id: number) => call<OpenedProject>("open_project", { id }),
   forgetProject: (id: number) => call<void>("forget_project", { id }),
+  renameThing: (id: number, name: string) => call<string>("rename_thing", { id, name }),
+  copyThing: (id: number, name: string) => call<OpenedProject>("copy_thing", { id, name }),
+  /** False for a folder outside the app's own: that one is only taken off the list. */
+  canDeleteThing: (id: number) => call<boolean>("can_delete_thing", { id }),
+  deleteThing: (id: number) => call<void>("delete_thing", { id }),
+  pictureBefore: (id: number, task: number) => call<string | null>("picture_before", { id, task }),
   saveWorkspace: (id: number, json: string) => call<void>("save_workspace", { id, json }),
   listTasks: (id: number) => call<Task[]>("list_tasks", { id }),
   saveTask: (id: number, task: number | null, input: TaskInput) =>
@@ -608,6 +701,12 @@ export const api = {
   ollamaStatus: () => call<OllamaStatus>("ollama_status"),
   openOllamaDownload: () => call<void>("open_ollama_download"),
   openItch: () => call<void>("open_itch"),
+  /** The official page of a program in the app's list. */
+  openProgramPage: (program: string) => call<void>("open_program_page", { program }),
+  /** Windows asks where it is. False when nothing was chosen. */
+  pointToProgram: (program: string) => call<boolean>("point_to_program", { program }),
+  saveProgramKey: (program: string, key: string) =>
+    call<void>("save_program_key", { program, key }),
   pcMemory: () => call<{ total: number; gpu: number }>("pc_memory"),
   listFolder: (id: number, path: string) => call<Listing>("list_folder", { id, path }),
   indexFiles: (id: number) => call<{ files: string[]; truncated: boolean }>("index_files", { id }),
@@ -668,6 +767,18 @@ export const api = {
   /** Refused while the agent works there, and for a value that does not fit. */
   setKnob: (id: number, task: number | null, knob: string, value: Knob["value"]) =>
     call<void>("set_knob", { id, task, knob, value }),
+  /** The moods a game has. Most pages have none. */
+  moods: (id: number, task: number | null) => call<Mood[]>("moods", { id, task }),
+  /** Writes all values of a mood into the game, and says how the knobs stand then. */
+  setMood: (id: number, task: number | null, mood: MoodId) =>
+    call<Knob[]>("set_mood", { id, task, mood }),
+  /** How the games went, for every project somebody did something in. */
+  plays: () => call<Played[]>("plays"),
+  /**
+   * Forgets all best and last scores and says in how many projects there were any.
+   * Ends every open preview: use `clearScores` in actions.ts.
+   */
+  clearScores: () => call<number>("clear_scores"),
   /** Before saving: does it load something from the internet, and is all of it in the file? */
   pageAlone: (id: number, task: number | null, page: string) =>
     call<{ online: boolean; whole: boolean }>("page_alone", { id, task, page }),
@@ -737,6 +848,8 @@ export const api = {
   space: () => call<Space>("space"),
   clearCopies: (days: number) => call<number>("clear_copies", { days }),
   openDataFolder: () => call<void>("open_data_folder"),
+  things: () => call<Things>("things"),
+  openThings: () => call<void>("open_things"),
   taskChanges: (id: number, task: number) => call<NetChange[]>("task_changes", { id, task }),
   dropPart: (id: number, task: number, path: string, version: string, part: number) =>
     call<void>("drop_part", { id, task, path, version, part }),
@@ -744,6 +857,13 @@ export const api = {
     call<{ files: string[]; skipped: string[] }>("undo_task", { id, task, path }),
   programs: (id: number) => call<Program[]>("list_programs", { id }),
   closeProgram: (program: number) => call<void>("close_program", { program }),
+  /** Ends the command the agent waits for. False: there is none any more. */
+  endCommand: (id: number, task: number) => call<boolean>("end_command", { id, task }),
+  /** What searching the web needs besides a yes. */
+  agreeToSearch: (confirmed: boolean) => call<void>("agree_to_search", { confirmed }),
+  /** A key for the project's `.env`. It goes in here and never comes back. */
+  saveProjectKey: (id: number, task: number, folder: string, name: string, value: string) =>
+    call<void>("save_project_key", { id, task, folder, name, value }),
   stopPrograms: (id: number) => call<void>("stop_programs", { id }),
   openProgram: (program: number) => call<void>("open_program", { program }),
   /** The user's own terminal in the project's folder. `on` hears bytes, and at last that it ended. */
@@ -772,13 +892,23 @@ export const api = {
   /** Signs in to the user's own OpenRouter account in the browser. Waits until it is done. */
   signInOpenRouter: (agreed: boolean, training: boolean) =>
     call<Service>("sign_in_openrouter", { agreed, training }),
+  /**
+   * Signs in with ChatGPT in the browser and connects the user's own plan. Waits
+   * until it is done. `another`: with an account that was not used here before.
+   */
+  signInChatGpt: (agreed: boolean, another: boolean) =>
+    call<Service>("sign_in_chatgpt", { agreed, another }),
+  /** Who is signed in with ChatGPT. Null: nobody any more. */
+  chatGptAccount: () => call<{ email: string | null } | null>("chatgpt_account"),
   cancelSignIn: () => call<void>("cancel_sign_in"),
   setProtectedCommands: (on: boolean) => call<void>("set_protected_commands", { on }),
   refreshService: (service: string) => call<Service>("refresh_service", { service }),
   serviceRules: (service: string, paid: boolean, training: boolean) =>
     call<Service>("service_rules", { service, paid, training }),
   serviceAccount: (service: string) => call<Account>("service_account", { service }),
-  removeService: (service: string) => call<void>("remove_service", { service }),
+  /** `signed_out` false: the service did not confirm that the sign-in ended there. */
+  removeService: (service: string) =>
+    call<{ signed_out: boolean | null }>("remove_service", { service }),
   setLocalOnly: (on: boolean) => call<void>("set_local_only", { on }),
   openServicePage: (service: string, terms: boolean) =>
     call<void>("open_service_page", { service, terms }),

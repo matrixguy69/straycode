@@ -14,6 +14,7 @@ import { readPoint } from "../lib/point";
 import { changeDraft, focusComposer, notify } from "../state/actions";
 import { goToVersion } from "../state/agent";
 import { get, settled, useApp } from "../state/store";
+import { ForeignPage } from "./ForeignPage";
 import { Shot } from "./Pictures";
 import { openInBrowser } from "./Programs";
 import { IconButton } from "./ui";
@@ -28,6 +29,12 @@ export const firstPage = (files: string[]) =>
       (/(^|\/)index\.html?$/i.test(p) ? 0 : 1000) + p.split("/").length * 10 + p.length / 1000;
     return rank(a) - rank(b);
   })[0] ?? null;
+
+/** How a page of this conversation looked when the app saw it last. */
+export const pictureOf = (steps: Step[]) => {
+  const body = steps.findLast((s) => s.body.kind === "tool" && s.body.looked?.picture)?.body;
+  return body?.kind === "tool" ? body.looked?.picture : undefined;
+};
 
 /** Counts how often the agent changed files here, so the page can follow. */
 const changes = (steps: Step[]) =>
@@ -118,6 +125,7 @@ export function useLivePage() {
   const steps = useApp((s) => (s.task ? s.histories[s.task]?.steps : undefined)) ?? none;
   const programs = useApp((s) => s.programs);
   const closed = useApp((s) => s.settings.closed);
+  const cleared = useApp((s) => s.cleared);
   const servers = programs.filter((p) => p.running && p.address);
   const [pages, setPages] = useState<string[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -152,13 +160,14 @@ export function useLivePage() {
         : (firstPage(made.filter((p) => pages.includes(p))) ?? firstPage(pages));
   const running = server?.address ?? null;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with the best scores the old address went
   useEffect(() => {
     if (running) return setAddress(running);
     if (project === undefined || !page) return setAddress(null);
     api
       .previewAddress(project, place, page, closed)
       .then(setAddress, (e) => notify(toAppError(e).message, "error"));
-  }, [project, place, page, closed, running]);
+  }, [project, place, page, closed, running, cleared]);
 
   // The agent changed something: shown a moment later, when it is all written.
   const first = useRef(version);
@@ -236,13 +245,6 @@ export function useLivePage() {
     tellPage,
   };
 }
-
-/** What a page may do inside the app: its own scripts, in an origin of their
- * own. It can't open windows, download, or lead this window somewhere else. */
-export const FRAME = {
-  sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock",
-  referrerPolicy: "no-referrer",
-} as const;
 
 /** The project's web page, as it looks right now. */
 export function LivePreview() {
@@ -322,14 +324,17 @@ export function LivePreview() {
           <ExternalLink size={16} strokeWidth={1.75} />
         </IconButton>
       </div>
-      <div className={`min-h-0 flex-1 ${phone ? "overflow-auto bg-stage p-4" : "bg-white"}`}>
+      <div
+        className={`relative min-h-0 flex-1 ${phone ? "overflow-auto bg-stage p-4" : "bg-white"}`}
+      >
         {address && (
-          <iframe
-            key={`${address}-${again}`}
-            ref={frame}
+          <ForeignPage
+            address={address}
+            again={again}
+            reload={reload}
+            frame={frame}
             title="Preview of the project"
-            src={address}
-            {...FRAME}
+            picture={pictureOf(live.steps)}
             className={
               phone
                 ? "mx-auto block h-[720px] max-h-full w-[375px] max-w-full rounded-lg border border-edge bg-white"

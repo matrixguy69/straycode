@@ -664,7 +664,13 @@ pub fn harmless(project: &Project) -> bool {
     let Ok(git) = ready(project) else {
         return false;
     };
+    // Git looks into a repository inside this one with that one's settings.
+    let alone = || {
+        git.must(git.here(&["ls-files", "--stage", "-z"]), b"")
+            .is_ok_and(|all| !all.split(|b| *b == 0).any(|e| e.starts_with(b"160000 ")))
+    };
     check(&git).is_ok_and(|own| own.iter().all(|(_, k, v)| known(k, v)) && !has_hooks(&git, &own))
+        && alone()
 }
 
 /// Where a project can be sent, and how much is new.
@@ -1579,6 +1585,19 @@ mod tests {
             assert!(!harmless(&project), "{bad}");
         }
         fs::write(&config, own).unwrap();
+        // A repository inside this one brings settings of its own.
+        let git = |args: &[&str]| {
+            let done = Command::new("git")
+                .args(args)
+                .current_dir(d.path())
+                .output();
+            assert!(done.unwrap().status.success(), "{args:?}");
+        };
+        let inner = format!("160000,{},sub", "1".repeat(40));
+        git(&["update-index", "--add", "--cacheinfo", &inner]);
+        assert!(!harmless(&project), "a repository inside");
+        git(&["update-index", "--force-remove", "sub"]);
+        assert!(harmless(&project));
         fs::create_dir_all(d.path().join(".git/hooks")).unwrap();
         fs::write(d.path().join(".git/hooks/post-index-change"), "evil").unwrap();
         assert!(!harmless(&project), "a hook");

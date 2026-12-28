@@ -14,6 +14,8 @@ import {
   useModels,
 } from "../state/models";
 import { set, useApp } from "../state/store";
+import { accountText, ManageUsage, useChatGpt } from "./ChatGpt";
+import { NO_COSTS, PreviewTag } from "./Connect";
 import { Mark } from "./Mark";
 import { Group, matchesQuery, Query, Row, SearchField, selectStyle } from "./settingsUi";
 import { Button, IconButton, linkStyle, Switch } from "./ui";
@@ -75,7 +77,31 @@ function Today({ service }: { service: Service }) {
   );
 }
 
+const CHAT_SETTINGS = "Open ChatGPT's settings";
+
+/** Removes a service. Says so if the sign-in may still be open at the other end. */
+async function takeAway(service: Service) {
+  let signedOut: boolean | null = null;
+  try {
+    signedOut = (await api.removeService(service.id)).signed_out;
+  } catch (e) {
+    fail(e);
+  }
+  await loadServices();
+  if (signedOut !== false) return;
+  const answer = await ask({
+    title: "OpenAI did not confirm that you are signed out",
+    body: "The sign-in is deleted from this PC, so Straycode can't use your ChatGPT plan any more. To be sure it is over at OpenAI too, remove Straycode in ChatGPT's settings.",
+    actions: [{ id: "open", label: CHAT_SETTINGS, kind: "primary" }],
+  });
+  if (answer) await api.openServicePage(service.id, false).catch(fail);
+}
+
 function Connected({ service }: { service: Service }) {
+  const chat = service.id === "chatgpt";
+  const account = useChatGpt(service);
+  const out = chat && account === null;
+  const preview = useApp((s) => s.services?.known.find((k) => k.id === service.id)?.preview);
   const [busy, setBusy] = useState(false);
   const localOnly = useApp((s) => s.services?.local_only ?? false);
   const free = service.models.filter((m) => m.free === true).length;
@@ -85,12 +111,12 @@ function Connected({ service }: { service: Service }) {
   const remove = async () => {
     const answer = await ask({
       title: `Disconnect ${service.name}?`,
-      body: "Its key is deleted from this PC. Tasks that used it stay, and can go on with another model. The key itself stays valid until you delete it at the service.",
+      body: chat
+        ? "The sign-in ends and is deleted from this PC. Tasks that used it stay, and can go on with another model."
+        : "Its key is deleted from this PC. Tasks that used it stay, and can go on with another model. The key itself stays valid until you delete it at the service.",
       actions: [{ id: "remove", label: "Disconnect", kind: "danger" }],
     });
-    if (!answer) return;
-    await api.removeService(service.id).catch(fail);
-    await loadServices();
+    if (answer) await takeAway(service);
   };
   return (
     <section
@@ -106,9 +132,13 @@ function Connected({ service }: { service: Service }) {
               {service.name}
             </h3>
             <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted">
-              <span aria-hidden="true" className="size-2 rounded-full bg-added" />
-              {service.local ? "Connected, on this PC" : "Connected"}
+              <span
+                aria-hidden="true"
+                className={`size-2 rounded-full ${out ? "bg-warn" : "bg-added"}`}
+              />
+              {out ? "Signed out" : service.local ? "Connected, on this PC" : "Connected"}
             </span>
+            {preview && <PreviewTag />}
           </div>
           <p className="truncate text-sm text-muted" data-tip={service.address}>
             {models}, {agoText(service.fetched)}
@@ -117,7 +147,7 @@ function Connected({ service }: { service: Service }) {
         <div className="flex shrink-0 items-center gap-1">
           <IconButton
             label={`Update the list of models of ${service.name}`}
-            disabled={busy || (localOnly && !service.local)}
+            disabled={busy || out || (localOnly && !service.local)}
             onClick={async () => {
               setBusy(true);
               await api.refreshService(service.id).catch(fail);
@@ -127,8 +157,8 @@ function Connected({ service }: { service: Service }) {
           >
             <RefreshCw size={16} strokeWidth={1.75} className={busy ? "animate-spin" : ""} />
           </IconButton>
-          <Button kind="quiet" onClick={() => set({ connecting: service.id })}>
-            Change
+          <Button kind={out ? "plain" : "quiet"} onClick={() => set({ connecting: service.id })}>
+            {out ? "Sign in again" : "Change"}
           </Button>
           <Button kind="quiet" onClick={remove}>
             Disconnect
@@ -136,6 +166,18 @@ function Connected({ service }: { service: Service }) {
         </div>
       </div>
       {service.router && !localOnly && <Today service={service} />}
+      {chat && (
+        <Row
+          label="Your account"
+          hint={accountText(account)}
+          keywords="chatgpt plan usage limit openai"
+        >
+          <ManageUsage />
+        </Row>
+      )}
+      {service.id === "anthropic" && (
+        <Row label="What it costs" hint={NO_COSTS} keywords="price spent claude" />
+      )}
       {service.mixed && (
         <>
           <Row
@@ -189,6 +231,7 @@ const FREE_FACTS: Record<string, string[]> = {
   openrouter: ["One-click sign-in", "No card"],
   requesty: ["200 requests a day", "No card"],
   cloudflare: ["Renewed every day"],
+  chatgpt: ["No key"],
 };
 
 const Tag = ({ children }: { children: string }) => (
@@ -230,7 +273,8 @@ function Tile({ service: k, disabled }: { service: KnownService; disabled: boole
           {(FREE_FACTS[k.id] ?? []).map((f) => (
             <Tag key={f}>{f}</Tag>
           ))}
-          {free && k.minimum_age && <Tag>{`${k.minimum_age} or older`}</Tag>}
+          {k.preview && <Tag>Preview</Tag>}
+          {(free || k.preview) && k.minimum_age && <Tag>{`${k.minimum_age} or older`}</Tag>}
         </span>
       </span>
     </button>
@@ -306,7 +350,7 @@ function Shop({
         <>
           <h3 className="font-semibold">Paid, with your own account</h3>
           <p className="mb-3 text-sm text-muted">
-            They charge you, not this app. Free Auto never uses them.
+            They charge you or use up your own plan, not this app. Free Auto never uses them.
           </p>
           <div className="grid grid-cols-2 gap-3 @max-lg:grid-cols-1">
             {paid.map((k) => (
@@ -336,12 +380,35 @@ function Shop({
 async function disconnect(service: Service) {
   const answer = await ask({
     title: `Disconnect ${service.name}?`,
-    body: "The cat doesn't use it any more, and a key you gave is deleted from this PC. Everything you made stays.",
+    body: `The cat doesn't use it any more, and ${service.id === "chatgpt" ? "the sign-in" : "a key you gave"} is deleted from this PC. Everything you made stays.`,
     actions: [{ id: "remove", label: "Disconnect", kind: "danger" }],
   });
-  if (!answer) return;
-  await api.removeService(service.id).catch(fail);
-  await loadServices();
+  if (answer) await takeAway(service);
+}
+
+/** ChatGPT without "I can code": whose plan it is, and what can be done about it. */
+function PlainChatGpt({ service }: { service: Service }) {
+  const account = useChatGpt(service);
+  const localOnly = useApp((s) => s.services?.local_only ?? false);
+  return (
+    <Row
+      label={service.name}
+      icon={<Mark id={service.id} name={service.name} />}
+      hint={localOnly ? "Resting: only thinking on this PC is allowed." : accountText(account)}
+      keywords="service connected disconnect chatgpt plan usage"
+    >
+      <span className="flex flex-wrap justify-end gap-2">
+        {account === null ? (
+          <Button onClick={() => set({ connecting: service.id })}>Sign in again</Button>
+        ) : (
+          <ManageUsage />
+        )}
+        <Button kind="quiet" onClick={() => disconnect(service)}>
+          Disconnect
+        </Button>
+      </span>
+    </Row>
+  );
 }
 
 /** What is used, in one sentence, and the ways to get something else. */
@@ -373,7 +440,7 @@ function Plain({ more }: { more: () => void }) {
         ? place === "a model on this PC"
           ? "On this PC. Nothing you write leaves it."
           : `The best free one that is ready, at ${place}. What you write is sent there.`
-        : `${shortName(now, services)}, at ${place}.${isFreeAway(now, services) ? "" : services?.connected.some((s) => s.name === place && !s.local) ? " It may cost money there." : ""}`;
+        : `${shortName(now, services)}, at ${place}.${isFreeAway(now, services) ? "" : now.startsWith("chatgpt::") ? " It uses up your ChatGPT plan." : services?.connected.some((s) => s.name === place && !s.local) ? " It may cost money there." : ""}`;
   return (
     <>
       <Group title="What it uses now">
@@ -403,33 +470,40 @@ function Plain({ more }: { more: () => void }) {
                 .filter((c) => c.usable)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
-                    {`${c.label}, ${c.place}${c.free ? "" : ", costs money"}`}
+                    {`${c.label}, ${c.place}${c.free ? "" : c.id.startsWith("chatgpt::") ? ", uses your plan" : ", costs money"}`}
                   </option>
                 ))}
             </select>
           </Row>
         )}
-        {connected.map((s) => (
-          <Row
-            key={s.id}
-            label={s.name}
-            icon={<Mark id={s.id} name={s.name} />}
-            hint={
-              services?.local_only && !s.local
-                ? "Resting: only thinking on this PC is allowed."
-                : rest.includes(s)
-                  ? "Its free amount is used up for now."
-                  : s.local
-                    ? "On this PC"
-                    : "Online"
-            }
-            keywords="service connected disconnect"
-          >
-            <Button kind="quiet" onClick={() => disconnect(s)}>
-              Disconnect
-            </Button>
-          </Row>
-        ))}
+        {connected
+          .filter((s) => s.id === "chatgpt")
+          .map((s) => (
+            <PlainChatGpt key={s.id} service={s} />
+          ))}
+        {connected
+          .filter((s) => s.id !== "chatgpt")
+          .map((s) => (
+            <Row
+              key={s.id}
+              label={s.name}
+              icon={<Mark id={s.id} name={s.name} />}
+              hint={
+                services?.local_only && !s.local
+                  ? "Resting: only thinking on this PC is allowed."
+                  : rest.includes(s)
+                    ? "Its free amount is used up for now."
+                    : s.local
+                      ? "On this PC"
+                      : "Online"
+              }
+              keywords="service connected disconnect"
+            >
+              <Button kind="quiet" onClick={() => disconnect(s)}>
+                Disconnect
+              </Button>
+            </Row>
+          ))}
         {inOllama && (
           <Row
             label="Ollama"
@@ -463,7 +537,7 @@ function Plain({ more }: { more: () => void }) {
       <Group title="More">
         <Row
           label="More services"
-          hint="Many others, most of them with an account that costs money. The words there are for people who know them."
+          hint="ChatGPT, Claude, OpenCode and many others, most of them with an account that costs money. The words there are for people who know them."
           keywords="service provider api key paid lm studio"
         >
           <Button onClick={more}>Show all</Button>

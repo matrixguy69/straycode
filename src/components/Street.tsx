@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useRatio } from "../lib/brand";
 import { lessMotion } from "../lib/smooth";
 import { signFor } from "../lib/streetArt";
@@ -19,46 +20,28 @@ import {
   HOUSES,
   type House,
   type Plan,
-  placePanel,
   planStreet,
   readSeen,
   writeSeen,
 } from "../lib/streetPlan";
 import { pictureTile, signTile } from "../lib/streetTile";
+import type { Thing } from "../lib/things";
 import { set, useApp } from "../state/store";
 import { PerchedPet } from "./Pet";
-import { type Thing, useMade, useThings } from "./Places";
 import { PromptBox } from "./PromptBox";
 import { StreetPanel } from "./street/Panel";
 import { Quiet } from "./street/Quiet";
+import { SHELF, SHELF_FROM, StreetShelf } from "./street/Shelf";
+import { useStreetLight } from "./street/useStreetLight";
+import { useMade, useThings } from "./things/useThings";
 
-const NAMES: Record<House, string> = { games: "Games", pages: "Pages", yours: "Yours" };
+const NAMES: Record<House, string> = { games: "Games", pages: "Tools", yours: "Yours" };
 const SAYS: Record<House, string> = {
   games: "Play a game or make one",
-  pages: "Make a page",
+  pages: "Tools and pages",
   yours: "Things you made",
 };
 const now = () => performance.now() / 1000;
-
-/** Light or dark, as the theme really shows itself, and the colour of the bar above. */
-function useTheme() {
-  const own = useApp((s) => s.settings.myTheme);
-  const read = () => {
-    const style = getComputedStyle(document.documentElement);
-    return `${style.colorScheme === "light" ? "day" : "night"} ${style.getPropertyValue("--wing").trim()}`;
-  };
-  const [theme, setTheme] = useState(read);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another theme of one's own has the same name
-  useEffect(() => {
-    const look = () => setTheme(read());
-    const watch = new MutationObserver(look);
-    watch.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-    look();
-    return () => watch.disconnect();
-  }, [own]);
-  const [light, top = ""] = theme.split(" ");
-  return { day: light === "day", top };
-}
 
 /** The first screen: a street in which everything made lights a window. */
 export function Street() {
@@ -76,7 +59,11 @@ export function Street() {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const plan = useMemo(() => planStreet(size.w, size.h, ratio), [size, ratio]);
+  // The games stand under the street wherever there is room for both.
+  const shelf = scene === "street" && size.h >= SHELF_FROM;
+  const height = size.h - (shelf ? SHELF : 0);
+  const plan = useMemo(() => planStreet(size.w, height, ratio), [size.w, height, ratio]);
+  const things = useThings(useMade());
   return (
     <main
       data-notices="top"
@@ -85,7 +72,12 @@ export function Street() {
     >
       {size.w > 0 &&
         (plan && scene === "street" ? (
-          <Houses plan={plan} width={size.w} height={size.h} />
+          <>
+            <div className="absolute inset-x-0 top-0 overflow-hidden" style={{ height }}>
+              <Houses plan={plan} width={size.w} height={height} things={things} page={ref} />
+            </div>
+            {shelf && <StreetShelf things={things} width={size.w} />}
+          </>
         ) : (
           <Quiet />
         ))}
@@ -93,15 +85,15 @@ export function Street() {
   );
 }
 
-function Houses({ plan, width, height }: { plan: Plan; width: number; height: number }) {
+function Houses({ plan, width, height, things, page }: HousesProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const painter = useRef<StreetPainter>(null);
   const [open, setOpen] = useState<House | null>(null);
   const [over, setOver] = useState<House | null>(null);
   const houses = useRef<Partial<Record<House, HTMLButtonElement | null>>>({});
-  const { day, top } = useTheme();
+  const { day, top } = useStreetLight();
+  const weather = useApp((s) => s.settings.streetWeather);
   const motion = useApp((s) => s.settings.motion);
-  const things = useThings(useMade());
   const { word, waken } = useWindows(painter, things);
 
   useLayoutEffect(() => {
@@ -110,6 +102,12 @@ function Houses({ plan, width, height }: { plan: Plan; width: number; height: nu
     painter.current.setStreet(plan, day, top);
     painter.current.draw(now());
   }, [plan, day, top]);
+
+  useLayoutEffect(() => {
+    if (!painter.current) return;
+    painter.current.weather = weather;
+    painter.current.draw(now());
+  }, [weather]);
 
   // It moves only while somebody can see it, and at most twelve times a second.
   const restart = useRef(() => {});
@@ -246,16 +244,20 @@ function Houses({ plan, width, height }: { plan: Plan; width: number; height: nu
         <PerchedPet size={unit} roam={0.5} />
         <PromptBox slim placeholder="What do you want to make?" />
       </div>
-      {open && (
-        <StreetPanel
-          house={open}
-          things={things}
-          style={placePanel(plan, open, width, height)}
-          close={close}
-        />
-      )}
+      {open &&
+        page.current &&
+        // Over the shelf as well: the street alone is too low for it in many windows.
+        createPortal(<StreetPanel house={open} things={things} close={close} />, page.current)}
     </>
   );
+}
+
+interface HousesProps {
+  plan: Plan;
+  width: number;
+  height: number;
+  things: Thing[] | null;
+  page: RefObject<HTMLElement | null>;
 }
 
 /** A few words on the pavement in front of a house. */

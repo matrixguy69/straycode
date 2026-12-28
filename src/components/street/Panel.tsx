@@ -1,68 +1,52 @@
-import { LoaderCircle, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { STARTERS } from "../../lib/starters";
+import { X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FOR_CODERS, PLAIN } from "../../lib/starters";
 import type { House } from "../../lib/streetPlan";
-import { agoText } from "../../lib/time";
+import { isGame, type Thing } from "../../lib/things";
 import { focusComposer, openStarter } from "../../state/actions";
 import { set, useApp } from "../../state/store";
-import { Shot } from "../Pictures";
-import type { Thing } from "../Places";
-import { Poster } from "../Poster";
+import { usePlays } from "../play/usePlays";
+import { lined, openThing, openToChange, ownItem, starterItem } from "../things/items";
+import { type Item, List } from "../things/List";
+import { Screen } from "../things/Screen";
+import { useRoom } from "../things/useRoom";
 import { Button, IconButton, linkStyle } from "../ui";
-import { SignPicture } from "./Sign";
+import "../things/things.css";
 
-const NAMES: Record<House, string> = { games: "Games", pages: "Pages", yours: "Yours" };
+const NAMES: Record<House, string> = { games: "Games", pages: "Tools", yours: "Yours" };
 /** Of what was made, so many are close at hand. The rest is one press away. */
 const NEWEST = 8;
 
-/** One thing to open: the whole row is the button. */
-function Row({ name, about, word, picture, busy, disabled, onOpen }: RowProps) {
-  return (
-    <li>
-      <button
-        type="button"
-        aria-label={`${word} ${name}`}
-        aria-busy={busy || undefined}
-        disabled={disabled}
-        onClick={onOpen}
-        className="group flex w-full items-center gap-3 rounded-md p-2 text-left answers"
-      >
-        <span className="block h-12 w-[76px] shrink-0 overflow-hidden rounded-sm">{picture}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{name}</span>
-          <span className="block truncate text-sm text-muted">{about}</span>
-        </span>
-        <span
-          className={`relative grid h-8 shrink-0 place-items-center rounded-md bg-fill px-3 font-medium group-hover:bg-fill-hover ${disabled && !busy ? "opacity-40" : ""}`}
-        >
-          <span className={busy ? "opacity-0" : ""}>{word}</span>
-          {busy && <LoaderCircle size={16} strokeWidth={1.75} className="absolute animate-spin" />}
-        </span>
-      </button>
-    </li>
-  );
-}
-interface RowProps {
-  name: string;
-  about: string;
-  word: string;
-  picture: ReactNode;
-  busy: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-}
-
-/** What a house offers: things to play, pages to begin with, or what was made. */
-export function StreetPanel({ house, things, style, close }: PanelProps) {
+/** What a house offers: things to play, things to use, or what was made. */
+export function StreetPanel({ house, things, close }: PanelProps) {
   const box = useRef<HTMLElement>(null);
+  const inside = useRef<HTMLDivElement>(null);
+  const room = useRoom(inside);
   const opening = useApp((s) => s.opening);
   const coder = useApp((s) => s.settings.coder);
-  const [busy, setBusy] = useState<string | null>(null);
+  const plays = usePlays();
+  const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const items = useMemo((): Item[] => {
+    const all = things ?? [];
+    if (house === "yours") return all.slice(0, NEWEST).map((t) => lined(ownItem(t, plays)));
+    const mine = (coder ? FOR_CODERS : PLAIN).filter((s) => isGame(s) === (house === "games"));
+    // Of several copies the one used last: it is what a press opens.
+    const copyOf = new Map(mine.map((s) => [s, all.find((t) => t.starter?.id === s.id)]));
+    // What was used last first, then what nobody tried yet.
+    const place = (copy: Thing | undefined) => (copy ? all.indexOf(copy) : all.length);
+    return [...mine]
+      .sort((a, b) => place(copyOf.get(a)) - place(copyOf.get(b)))
+      .map((s) => lined(starterItem(s, copyOf.get(s), plays)));
+  }, [house, things, plays, coder]);
+  const item = items.find((i) => i.key === picked) ?? items[0];
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: another house is another list
   useEffect(() => {
-    box.current?.querySelector<HTMLElement>("li button, [data-first]")?.focus({
-      preventScroll: true,
-    });
+    box.current
+      ?.querySelector<HTMLElement>("[aria-selected=true], [data-first]")
+      ?.focus({ preventScroll: true });
   }, [house]);
   useEffect(() => {
     const outside = (e: Event) => {
@@ -83,99 +67,105 @@ export function StreetPanel({ house, things, style, close }: PanelProps) {
       removeEventListener("keydown", onKey, true);
     };
   }, [close]);
-  const open = async (key: string, how: () => Promise<unknown>) => {
-    setBusy(key);
+
+  const opener = (key: string) => {
+    const thing = things?.find((t) => t.key === key);
+    return thing ? () => openThing(thing) : () => openStarter(key.replace("new/", ""));
+  };
+  const run = async (what: () => Promise<unknown>) => {
+    if (busy || opening) return;
+    setBusy(true);
     try {
-      await how();
+      await what();
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
-  const groups = house === "games" ? ["Games", "School"] : coder ? ["Pages", "Bots"] : ["Pages"];
-  const list = "-mx-2 min-h-0 overflow-y-auto";
+  const go = (key: string) => {
+    setPicked(key);
+    void run(opener(key));
+  };
+
+  const head = (
+    <header className="flex shrink-0 items-center gap-2">
+      <h2 className="flex-1 font-pixel text-3xl">{NAMES[house]}</h2>
+      {house === "yours" && items.length > 0 && (
+        <button
+          type="button"
+          className={`${linkStyle} mr-2`}
+          onClick={() => set({ view: "library" })}
+        >
+          See all
+        </button>
+      )}
+      <IconButton label="Close" onClick={() => close(true)}>
+        <X size={16} strokeWidth={1.75} />
+      </IconButton>
+    </header>
+  );
+  const surface =
+    "float-up absolute z-20 overflow-hidden rounded-lg border border-rule bg-box shadow-float";
+  if (!item)
+    return (
+      <section
+        ref={box}
+        role="dialog"
+        aria-label={NAMES[house]}
+        className={`house-empty ${surface} w-[352px] p-4`}
+      >
+        {head}
+        <p className="mt-2 text-pretty text-muted">
+          Nobody lives here yet. Each thing you make lights a window.
+        </p>
+        <Button
+          data-first=""
+          className="mt-4"
+          onClick={() => {
+            close(false);
+            focusComposer();
+          }}
+        >
+          Make the first one
+        </Button>
+      </section>
+    );
   return (
     <section
       ref={box}
       role="dialog"
       aria-label={NAMES[house]}
-      style={style}
-      className="float-up absolute z-20 flex w-[352px] flex-col rounded-lg border border-rule bg-box p-4 pb-2 shadow-float"
+      data-house-of={house}
+      className={`house-panel ${surface}`}
     >
-      <div className="mb-2 flex h-8 shrink-0 items-center gap-2">
-        <h2 className="flex-1 font-pixel text-3xl">{NAMES[house]}</h2>
-        {house === "yours" && !!things?.length && (
-          <button
-            type="button"
-            className={`${linkStyle} mr-2`}
-            onClick={() => set({ view: "library" })}
-          >
-            See all
-          </button>
-        )}
-        <IconButton label="Close" className="-mr-2" onClick={() => close(true)}>
-          <X size={16} strokeWidth={1.75} />
-        </IconButton>
-      </div>
-      {house !== "yours" ? (
-        <ul className={list}>
-          {STARTERS.filter((s) => groups.includes(s.group)).map((s) => (
-            <Row
-              key={s.id}
-              name={s.title}
-              about={s.about}
-              word={house === "games" ? "Play" : "Open"}
-              picture={<Poster id={s.id} />}
-              busy={busy === s.id}
-              disabled={opening || !!busy}
-              onOpen={() => open(s.id, () => openStarter(s.id))}
+      <div ref={inside} className="things panel h-full">
+        <div className={`split ${room ? "" : "alone"}`}>
+          <div className="side">
+            {head}
+            <List
+              label={NAMES[house]}
+              sections={[{ items }]}
+              chosen={item.key}
+              alone={!room}
+              choose={setPicked}
+              go={go}
             />
-          ))}
-        </ul>
-      ) : things?.length ? (
-        <ul className={list}>
-          {things.slice(0, NEWEST).map((t) => (
-            <Row
-              key={t.key}
-              name={t.name}
-              about={t.at ? agoText(t.at) : "Ready to change"}
-              word="Open"
-              picture={
-                t.picture ? (
-                  <Shot name={t.picture} label="" className="h-full" />
-                ) : (
-                  <SignPicture name={t.name} size={3} className="size-full" />
-                )
-              }
-              busy={busy === t.key}
-              disabled={opening || !!busy}
-              onOpen={() => open(t.key, t.open)}
+          </div>
+          {room && (
+            <Screen
+              item={item}
+              busy={busy}
+              go={() => go(item.key)}
+              change={() => run(() => openToChange(opener(item.key)))}
             />
-          ))}
-        </ul>
-      ) : (
-        <div className="pb-2">
-          <p className="text-pretty text-muted">
-            Nobody lives here yet. Each thing you make lights a window.
-          </p>
-          <Button
-            data-first=""
-            className="mt-4"
-            onClick={() => {
-              close(false);
-              focusComposer();
-            }}
-          >
-            Make the first one
-          </Button>
+          )}
         </div>
-      )}
+      </div>
     </section>
   );
 }
 interface PanelProps {
   house: House;
   things: Thing[] | null;
-  style: CSSProperties;
   /** `back`: the keyboard goes back to the house. */
   close: (back: boolean) => void;
 }

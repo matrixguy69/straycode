@@ -306,6 +306,11 @@ export function handleKey(e: KeyboardEvent): boolean {
     return false;
   }
   if (!command) return reload;
+  // Behind the first question nothing may open unseen. Only the size can change.
+  if (!get().settings.chosen) {
+    if (command.id.startsWith("zoom-") && !e.repeat) void command.run();
+    return true;
+  }
   if (!get().settings.coder) {
     // The key is still held back: the web view has uses of its own for many.
     const own = easy.find((c) => c.id === command.id);

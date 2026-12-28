@@ -81,6 +81,7 @@ function start() {
   playing = true;
   hideCard();
   reset();
+  tell("playing", 0);
   sound([392, 523]);
 }
 
@@ -157,13 +158,14 @@ function afterwards() {
   if (now - deadAt < 0.7) return;
   if (!playing) return reset();
   playing = false;
+  tell("over", score, "points", "snake-best");
   const record = score > best;
   if (record) {
     best = score;
     save("snake-best", best);
     burst(W / 2, H / 3, "#ffc774", 40, 30);
   }
-  showCard(record ? "New record!" : `${score} points`, record ? `${score} points. Nobody was better.` : comfort(), "Again");
+  showCard(record ? "New record!" : `${score} points`, record ? `${score} points. ${prefs.name ? `Nobody was better, ${prefs.name}.` : "Nobody was better."}` : comfort(), "Again");
   deadAt = now + 1e9; // it stays as it is until the next game
 }
 
@@ -178,6 +180,7 @@ function showScore(up) {
   $("#score").textContent = playing ? score : 0;
   $("#best").textContent = Math.max(best, playing ? score : 0);
   if (!up || !playing) return;
+  tell("playing", score);
   $("#score").classList.remove("up");
   void $("#score").offsetWidth; // so that the little jump starts again
   $("#score").classList.add("up");
@@ -210,7 +213,7 @@ function drawGround() {
 function drawEdge() {
   const place = PLACES[knob("place", "garden")] ?? PLACES.garden;
   const [w, h] = [cols * CELL, rows * CELL];
-  const hot = deadAt && now >= deadAt && now - deadAt < 0.5;
+  const hot = !calm && deadAt && now >= deadAt && now - deadAt < 0.5;
   const ink = hot ? "#ffffff" : place.edge;
   const [part, skip] = knob("walls", true) ? [CELL, CELL] : [4, CELL];
   for (let x = 0; x < w; x += skip) {
@@ -324,7 +327,7 @@ function frame() {
   box(sx + 2, sy + 9, 6, 1, "#00000055");
   art((SNACKS[knob("snack", "apple")] ?? SNACKS.apple).rows, sx + 1, sy + 1 - hop, SNACK_INK);
   // The star blinks before it goes.
-  if (star && (star.end - now > 2 || Math.floor(now * 8) % 2)) {
+  if (star && (star.end - now > 2 || blink(8))) {
     art(STAR, left + star.at[0] * CELL + 1, top_ + star.at[1] * CELL + 1 - hop, { y: hop ? "#ffe6a0" : "#ffc774" });
   }
   drawBody();
@@ -339,12 +342,9 @@ function turn(dir) {
   if (!sameLine && turns.length < 3) turns.push(dir);
 }
 
-const KEYS = {
-  arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0],
-  w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
-};
+const TURNS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 addEventListener("keydown", (event) => {
-  const dir = KEYS[event.key.toLowerCase()];
+  const dir = TURNS[wayOf(event)];
   if (!dir && event.key !== " " && event.key !== "Enter") return;
   event.preventDefault();
   if (cardReady()) start();
@@ -364,7 +364,7 @@ addEventListener("pointermove", (event) => {
 });
 $("#play").addEventListener("click", start);
 
-const hello = () => showCard("Snake", "Eat and grow, but don't bite yourself. Arrow keys, or swipe.", "Play");
+const hello = () => showCard("Snake", () => `Eat and grow, but don't bite yourself. ${prefs.keys === "wasd" ? "W, A, S and D" : "Arrow keys"}, or swipe.`, "Play");
 
 /** The board fills the window with whole squares. When that changes, a new round begins. */
 function layOut() {

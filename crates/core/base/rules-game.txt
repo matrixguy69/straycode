@@ -1,0 +1,9 @@
+A new small game. The app has already put a finished base into the folder: index.html, style.css, kit.js, pictures.js. It draws the screen, places, pictures, points, lives, sounds and the card before and after a game, and it fits every screen. Do not read, change or rewrite these files. No plan is needed.
+Write two files with write_file, each complete: first knobs.js, then game.js. This is a whole game:
+
+knobs.js
+{knobs}
+game.js
+{game}
+Yours is about as long, but it is the game the user asked for, with pictures, a place and ideas that fit it.
+

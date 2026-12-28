@@ -20,7 +20,11 @@ export type Thing = "game" | "page" | "thing";
 export function thingOf(...texts: (string | null | undefined)[]): Thing {
   for (const t of texts) {
     if (!t) continue;
-    if (/\b(games?|play\w*|snake|quiz\w*|pong|tetris|arcade|jump\w*|maze|puzzles?|pet)\b/i.test(t))
+    if (
+      /\b(games?|play\w*|snake|quiz\w*|pong|tetris|arcade|jump\w*|flappy|maze|puzzles?|pet|clicker|platformer|obby|racing|shooter|dodge\w*|tic[- ]tac[- ]toe|memory|breakout|minesweeper|pinball)\b/i.test(
+        t,
+      )
+    )
       return "game";
     if (/\b(pages?|sites?|websites?|blog|portfolio|list|calendar|tracker|calculator)\b/i.test(t))
       return "page";
@@ -49,10 +53,26 @@ const args = (b: ToolBody) => (b.call.args ?? {}) as Record<string, unknown>;
 const connector = (b: ToolBody) =>
   b.call.name.startsWith("c_") || b.call.name === "use_connector_tool";
 
+/** What the app lays before the model begins, see `base.rs`. */
+const BASE = /^(index\.html|style\.css|pictures\.js|kit\.js|base\.css|README\.md)$/i;
+
+/** A file of the base that the model never wrote says nothing to a beginner. */
+export const quietFiles = (paths: string[], steps: Step[]) => {
+  const wrote = new Set(
+    steps.flatMap(({ body: b }) =>
+      b.kind === "tool" && b.state === "done" ? (b.files ?? []).map((f) => f.path) : [],
+    ),
+  );
+  return paths.filter((p) => !BASE.test(p) || wrote.has(p));
+};
+
+/** It wanted to write a file of the base and was told to leave it. */
+const leftIt = (b: ToolBody) => !b.files?.length && /^Kept .+ as it is$/.test(b.title);
+
 /** One thing it did, as a sentence. Null when it is not worth one. */
 export function plainStep(body: StepBody, thing: Thing = "thing"): Plain | null {
   if (body.kind === "thought") return { text: "Thought about it" };
-  if (body.kind !== "tool") return null;
+  if (body.kind !== "tool" || leftIt(body)) return null;
   const now = body.state === "running";
   const name = body.call.name;
   if (body.command) {
@@ -64,6 +84,13 @@ export function plainStep(body: StepBody, thing: Thing = "thing"): Plain | null 
           : "Ran something on your PC";
     const bad = body.state === "failed" || (!!body.outcome && body.outcome.exit !== 0);
     return { text: bad ? `${did}, and it did not work` : did, exact: body.command, bad };
+  }
+  if (body.card) {
+    const { name: program, card } = body.card;
+    if (body.state === "refused") return { text: `Goes on without ${program}` };
+    if (body.state === "failed") return { text: `${program} is not ready`, bad: true };
+    if (now) return { text: `Waiting for ${program}` };
+    return { text: `${program} is ${card === "connect" ? "connected" : "here now"}` };
   }
   if (body.state === "refused") return { text: "You said no to one step" };
   if (name === "read_web_page")
@@ -238,7 +265,9 @@ export function shortAnswer(text: string, most = 200): string {
     .split(/\n/)
     .map((l) => l.trim())
     .filter((l) => l && !/^([-*+]|\d+[.)])\s/.test(l))
-    .join(" ");
+    .join(" ")
+    // The app has said already that it is ready.
+    .replace(/^(all )?(done|finished|ready|complete)[.!]\s+(?=\S)/i, "");
   if (all.length <= most) return all;
   const ends = [...all.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index + 1);
   const end = ends.findLast((i) => i <= most) ?? ends.find((i) => i <= most * 1.4);
@@ -300,18 +329,24 @@ const changedBy = (steps: Step[], run: number) =>
       r === run && b.kind === "tool" && b.state === "done" && !!b.files?.length,
   );
 
-/** The run that made the first version: a page nobody had before. */
+/**
+ * The run that made the first version: a page nobody had before, or the game
+ * of a base, whose page is there before it. Runs that only made other new
+ * files are on the way there.
+ */
 export function firstRun(runs: Run[], steps: Step[]): number | null {
-  const run = runs.find((r) => changedBy(steps, r.id));
-  if (!run) return null;
-  const made = steps.some(
-    ({ run: r, body: b }) =>
-      r === run.id &&
-      b.kind === "tool" &&
-      b.state === "done" &&
-      b.files?.some((f) => f.does === "create" && partOf(f.path) === "page"),
-  );
-  return made ? run.id : null;
+  for (const run of runs) {
+    if (!changedBy(steps, run.id)) continue;
+    const files = steps.flatMap(({ run: r, body: b }) =>
+      r === run.id && b.kind === "tool" && b.state === "done" ? (b.files ?? []) : [],
+    );
+    const main = files.some(
+      (f) => f.does === "create" && (partOf(f.path) === "page" || f.path === "game.js"),
+    );
+    if (main) return run.id;
+    if (!files.every((f) => f.does === "create")) return null;
+  }
+  return null;
 }
 
 /**
@@ -319,9 +354,12 @@ export function firstRun(runs: Run[], steps: Step[]): number | null {
  * have made parts of it, but none of them came to an end.
  */
 export function finishesFirst(runs: Run[], steps: Step[], run: Run): boolean {
-  if (run.state !== "done" || firstRun(runs, steps) === null || !changedBy(steps, run.id))
+  const first = firstRun(runs, steps);
+  if (run.state !== "done" || first === null || run.id < first || !changedBy(steps, run.id))
     return false;
-  return !runs.some((r) => r.id < run.id && r.state === "done" && changedBy(steps, r.id));
+  return !runs.some(
+    (r) => r.id >= first && r.id < run.id && r.state === "done" && changedBy(steps, r.id),
+  );
 }
 
 /** The versions worth a picture. Before the first there was only an empty place. */
@@ -368,7 +406,11 @@ export function plainTrouble(run: Pick<Run, "state" | "note">): { title: string;
           : "It tried a few times and could not get it to work.",
     };
   }
-  if (/no longer accepts your key|doesn't accept the key|not connected any more/.test(note))
+  if (
+    /no longer accepts your key|doesn't accept the key|not connected any more|not signed in to/.test(
+      note,
+    )
+  )
     return {
       title: "The cat can't think right now",
       text: "It has to be connected again to what it thinks with.",
@@ -379,6 +421,11 @@ export function plainTrouble(run: Pick<Run, "state" | "note">): { title: string;
     return {
       title: "That got too long",
       text: "The cat can't keep all of this in its head. Wish for one small thing at a time.",
+    };
+  if (/usage limit is reached/.test(note))
+    return {
+      title: "The cat needs a break",
+      text: "The plan it thinks with has reached its limit. Nothing is lost.",
     };
   if (/too many requests|used up|overloaded|No free model/i.test(note)) {
     const when = /in about (\d+ (?:second|minute|hour)s?)/.exec(note)?.[1];

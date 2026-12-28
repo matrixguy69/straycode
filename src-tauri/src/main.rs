@@ -10,6 +10,9 @@ use std::{
 };
 use tauri::Manager;
 
+/// The name of the app's folder, as in tauri.conf.json. It holds the browser's profile.
+const APP: &str = "app.patchbay.desktop";
+
 /// Sorts out runs that were going on when the app was closed. Only the first
 /// window may do that: for a second one they are still going on.
 fn tidy_up(store: &Store, dir: &Path) -> Option<std::fs::File> {
@@ -82,6 +85,12 @@ fn main() {
             commands::preview_outside,
             commands::knobs,
             commands::set_knob,
+            commands::moods,
+            commands::set_mood,
+            commands::plays,
+            commands::clear_scores,
+            commands::things,
+            commands::open_things,
             commands::page_alone,
             commands::save_page,
             commands::save_clip,
@@ -131,9 +140,12 @@ fn main() {
             commands::undo_task,
             commands::go_to_version,
             commands::library,
+            commands::picture_before,
             commands::list_programs,
             commands::close_program,
             commands::stop_programs,
+            commands::end_command,
+            commands::save_project_key,
             commands::open_terminal,
             commands::write_terminal,
             commands::resize_terminal,
@@ -163,11 +175,28 @@ fn main() {
             commands::set_local_only,
             commands::open_service_page,
             commands::sign_in_openrouter,
+            commands::sign_in_chatgpt,
+            commands::chatgpt_account,
             commands::cancel_sign_in,
             commands::connect_online,
             commands::sign_in_connector,
+            commands::save_program_key,
+            commands::open_program_page,
+            commands::point_to_program,
+            commands::agree_to_search,
             commands::set_protected_commands,
+            commands::rename_thing,
+            commands::copy_thing,
+            commands::can_delete_thing,
+            commands::delete_thing,
         ]);
+    // Before the first window: afterwards the browser holds the file.
+    let profile = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(APP)));
+    if let Some(profile) = profile {
+        patchbay_core::typed::forget(&profile);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -179,6 +208,7 @@ fn main() {
             // A failure here is shown in the window instead of closing the app.
             let store = Store::open(&dir.join("patchbay.db"));
             let only = store.as_ref().ok().and_then(|s| tidy_up(s, &dir));
+            let kept = patchbay_core::kept::Kept::new(dir.join("play"));
             app.manage(commands::AppState {
                 store: store.map(|s| Arc::new(Mutex::new(s))),
                 dir,
@@ -186,7 +216,7 @@ fn main() {
                 programs: Arc::default(),
                 connectors: Arc::default(),
                 terminals: Arc::default(),
-                previews: Default::default(),
+                previews: patchbay_core::preview::Previews::new(kept),
                 saved: Mutex::default(),
                 _only: only,
             });

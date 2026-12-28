@@ -91,6 +91,18 @@ export const SIGNS = {
     "#a04a72",
     "............ ...y..y..y.. ...b..b..b.. ...b..b..b.. ..wwwwwwwww. ..wpwwpwwpw. ..ppppppppp. ..ppppppppp. ..ccccccccc. ..ppppppppp. .wwwwwwwwwww ............",
   ),
+  marks: sign(
+    "#2f6b5e",
+    "............ .wwwwwwwwww. .wkkkkwwggw. .wwwwwwwggw. .wkkkkwwwww. .wwwwwwwyyw. .wkkkwwwyyw. .wwwwwwwwww. .wkkkkwwggw. .wwwwwwwggw. .wwwwwwwwww. ............",
+  ),
+  ticks: sign(
+    "#7a5a1e",
+    "............ .yyy.yyy.yyy .yyy.yyy.yyy .yyy.yyy.yyy ............ .yyy.lll.yyy .yyy.lll.yyy .yyy.lll.yyy ............ .yyy.yyy.lll .yyy.yyy.lll .yyy.yyy.lll",
+  ),
+  stream: sign(
+    "#4a3a78",
+    "............ .llllllllll. .lkkkkkkkkl. .lkkkkkrrkl. .lkkkkkkkkl. .lppppkkkkl. .lpwwpkkkkl. .lpwwpkbbkl. .lppppkkkkl. .llllllllll. ............ ............",
+  ),
   star: sign(
     "#3d3488",
     "............ .....yy..... .....yy..... ....yyyy.... .yyyyyyyyyy. ..yyyyyyyy.. ...yyyyyy... ...yyyyyy... ..yyyooyyy.. ..yyo..oyy.. ............ ............",
@@ -100,7 +112,10 @@ export type Sign = keyof typeof SIGNS;
 
 const KINDS: [RegExp, Sign][] = [
   [/snake|worm/i, "snake"],
-  [/quiz|question|test|learn|vocab|flag/i, "quiz"],
+  [/quiz|question|test|learn|vocab|flag|cards\b/i, "quiz"],
+  [/grade|marks|calculator/i, "marks"],
+  [/habit|tracker|streak|to-?do/i, "ticks"],
+  [/stream|overlay|soundboard/i, "stream"],
   [/\b(cat|kitten|dog|pet)s?\b/i, "cat"],
   [/space|rocket|ship|alien|planet/i, "rocket"],
   [/\bcar|race|racing|drive/i, "car"],
@@ -116,6 +131,8 @@ export const signFor = (name: string): Sign =>
 
 const letter = (art: string) => art.split("|");
 const ABC: Record<string, string[]> = {
+  T: letter("######|######|..##..|..##..|..##..|..##..|..##..|..##..|..##..|..##.."),
+  l: letter("##|##|##|##|##|##|##|##|##|##"),
   G: letter(".#####.|#######|##...##|##.....|##.....|##.####|##.####|##...##|#######|.#####."),
   P: letter("######.|#######|##...##|##...##|#######|######.|##.....|##.....|##.....|##....."),
   Y: letter(

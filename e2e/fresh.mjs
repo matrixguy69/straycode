@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { flaws, launch, picture } from "./driver.mjs";
+import { clear, flaws, launch, picture } from "./driver.mjs";
 import { call, say, scripted, sleep } from "./scripted.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
@@ -125,10 +125,12 @@ try {
   assert.equal(await page.getByRole("alert").count(), 0, "no trouble was reported");
 
   step("something to build gets a folder with one click, without asking a model first");
+  // A small game or page stands on a base of the app, whose index.html a model
+  // does not write. Nothing is laid for what is in 3D, so this page is all the model's.
   await list.getByRole("button", { name: "New chat", exact: true }).click();
   await home().waitFor();
   const before = model.asked.length;
-  await talk("make a snake game");
+  await talk("make me a 3d website");
   const card = page.getByRole("region", { name: "Make a project" });
   await card.waitFor();
   assert.equal(model.asked.length, before);
@@ -139,10 +141,12 @@ try {
     call("update_plan", { steps: ["Draw the board", "Move the snake"], done: 2 }),
     say("Your snake is ready.\n\nNext: Add a score\nNext: Add sound"),
   );
-  await card.getByRole("button", { name: "Make Snake game" }).click();
+  await card.getByRole("button", { name: /^Make / }).click();
   await page.getByText("Your snake is ready.").waitFor({ timeout: 30_000 });
-  assert.ok(fs.existsSync(path.join(made, "Snake game", "index.html")));
-  await list.getByRole("region", { name: "Projects" }).getByText("make a snake game").waitFor();
+  const [folder] = fs.readdirSync(made);
+  assert.ok(fs.existsSync(path.join(made, folder, "index.html")));
+  assert.ok(!fs.existsSync(path.join(made, folder, "kit.js")), "no base was laid");
+  await list.getByRole("region", { name: "Projects" }).getByText("make me a 3d website").waitFor();
   assert.equal(await page.getByText("Next: Add a score").count(), 0, "ideas are no text");
 
   step("the work is one line, the result a card with what was really seen");
@@ -179,7 +183,7 @@ try {
   await button("Remove what was pointed at").click();
   await chips.waitFor({ state: "detached" });
   fs.writeFileSync(
-    path.join(made, "Snake game", "index.html"),
+    path.join(made, folder, "index.html"),
     FORGER.replace(/<script>[\s\S]*<\/script>/, ""),
   );
   await button("Load again").click();
@@ -223,17 +227,17 @@ try {
   await talk("make it dark");
   await page.getByText("It is dark now.").waitFor({ timeout: 30_000 });
   const versions = page.getByRole("region", { name: "Versions" });
-  await versions.getByRole("button", { name: "Go to version: make a snake game" }).click();
+  await versions.getByRole("button", { name: "Go to version: make me a 3d website" }).click();
   await page.waitForFunction(() =>
-    document.querySelector("[aria-label^='Go to version: make a snake'][aria-current]"),
+    document.querySelector("[aria-label^='Go to version: make me a 3d'][aria-current]"),
   );
-  assert.ok(!fs.existsSync(path.join(made, "Snake game", "style.css")));
+  assert.ok(!fs.existsSync(path.join(made, folder, "style.css")));
   await shot(page, "fresh-6-versions");
   await versions.getByRole("button", { name: "Go to version: make it dark" }).click();
   await page.waitForFunction(() =>
     document.querySelector("[aria-label^='Go to version: make it dark'][aria-current]"),
   );
-  assert.ok(fs.existsSync(path.join(made, "Snake game", "style.css")));
+  assert.ok(fs.existsSync(path.join(made, folder, "style.css")));
 
   step("work goes on while the user talks somewhere else, and says when it needs them");
   let letGo = () => {};
@@ -250,14 +254,14 @@ try {
   await home().waitFor();
   letGo();
   const needs = list.getByRole("region", { name: "Needs you" });
-  await needs.getByText("make a snake game").waitFor({ timeout: 15_000 });
+  await needs.getByText("make me a 3d website").waitFor({ timeout: 15_000 });
   await shot(page, "fresh-7-needs");
-  await needs.getByRole("button", { name: /^make a snake game/ }).click();
+  await needs.getByRole("button", { name: /^make me a 3d website/ }).click();
   await button("Allow").click();
   await page.getByText("Node is there.").waitFor({ timeout: 20_000 });
 
   step("the way online: an address without a key, and nothing leaves without a click");
-  const project = path.join(made, "Snake game");
+  const project = path.join(made, folder);
   await page.keyboard.press("Control+Shift+G");
   const commit = page.getByRole("dialog", { name: "Commit changes" });
   await commit.getByRole("button", { name: "Start tracking with Git" }).click();
@@ -297,18 +301,29 @@ try {
   );
 
   step("every starter runs at once, and the app finds nothing wrong with it");
-  for (const [title, folder] of [
+  for (const [title, name, looks = true] of [
     ["Snake", "snake"],
     ["Rooftop cat", "rooftop-cat"],
     ["Night drive", "night-drive"],
     ["Taco shop", "taco-shop"],
     ["Flag quiz", "flag-quiz"],
     ["Pet cat", "pet-cat"],
-    ["School quiz", "school-quiz"],
+    ["Quiz maker", "school-quiz"],
     ["About me", "about-me"],
     ["Chat bot", "chat-bot"],
     ["Habit tracker", "habit-tracker"],
+    ["Grade calculator", "grade-calculator"],
+    ["Flashcards", "flashcards"],
+    ["Stream overlay", "stream-overlay"],
+    // The five more for people who code. Where there is no page that opens by
+    // itself, only the folder is checked.
+    ["Portfolio", "portfolio"],
+    ["React site", "react-site", false],
+    ["Browser extension", "browser-extension", false],
+    ["Small API", "small-api", false],
+    ["Command line tool", "command-tool", false],
   ]) {
+    const known = problems.length;
     await list.getByRole("button", { name: "Starters", exact: true }).click();
     await page.getByRole("heading", { name: "Starters", exact: true }).waitFor();
     if (title === "Snake") await shot(page, "fresh-10-starters");
@@ -317,8 +332,15 @@ try {
       .getByRole("button", { name: new RegExp(`^${title}`) })
       .click();
     await page.getByRole("heading", { name: "Play it. Then change it." }).waitFor();
-    await view.locator("canvas, h1").first().waitFor();
-    assert.ok(fs.existsSync(path.join(made, folder, "README.md")));
+    if (looks) await view.locator("canvas, h1").first().waitFor();
+    assert.ok(fs.existsSync(path.join(made, name, "README.md")));
+    if (!looks) {
+      // Its page needs Node.js or a browser's own tools and can't run here, so
+      // what it says in the console is not the app's mistake.
+      await page.waitForTimeout(500);
+      problems.length = known;
+      continue;
+    }
     if (title === "Pet cat") await shot(page, "fresh-11-starter");
     model.script.push(call("look_at_page", { path: "index.html" }), say(`${title} was looked at.`));
     await talk("check index.html");
@@ -359,6 +381,6 @@ try {
   await app.exited;
   await app.browser.close().catch(() => {});
   await model.off();
-  if (!failed) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (!failed) clear(work);
 }
 process.exit(0);

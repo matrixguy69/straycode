@@ -1,10 +1,12 @@
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   ChartColumn,
   Cloud,
   Cpu,
   Database,
+  Gamepad2,
   Info,
   Keyboard,
   Lightbulb,
@@ -13,6 +15,7 @@ import {
   Plug,
   Settings as SettingsIcon,
   ShieldCheck,
+  Smile,
   Type,
 } from "lucide-react";
 import {
@@ -33,19 +36,11 @@ import {
   type Moment,
   type ProjectInstructions,
   type Prompt,
-  type Space,
   toAppError,
 } from "../lib/api";
 import { count, fileSize } from "../lib/time";
 import { fromVsCode } from "../lib/vscodeTheme";
-import {
-  ask,
-  changeSettings,
-  checkOllama,
-  getOllama,
-  notify,
-  resetSettings,
-} from "../state/actions";
+import { changeSettings, checkOllama, getOllama, notify } from "../state/actions";
 import { commands } from "../state/commands";
 import {
   AUTO,
@@ -56,13 +51,23 @@ import {
   sortModels,
   useModels,
 } from "../state/models";
-import { CONTEXTS, FONT_SIZES, type Settings, ZOOMS } from "../state/settings";
+import { CONTEXTS, FONT_SIZES, ZOOMS } from "../state/settings";
 import { get, hasFolder, set, useApp } from "../state/store";
 import { ConnectorsPage } from "./ConnectorsPage";
 import { Licences } from "./Licences";
 import { Mark } from "./Mark";
 import { ServicesPage } from "./ServicesPage";
 import { SkillsPage } from "./SkillsPage";
+import {
+  EasyAi,
+  EasyGames,
+  EasyKeys,
+  EasyLook,
+  EasyNotices,
+  EasyStuff,
+  EasyYou,
+} from "./settings/EasyPages";
+import { Accent, askReset, type Clearing, ThemePicker, useSpace } from "./settings/shared";
 import {
   field,
   Group,
@@ -121,14 +126,13 @@ function Writing({
 // ---------- General ----------
 
 function General() {
-  const say = useWords();
   return (
     <>
       <Group title="You">
         <Toggle
           name="coder"
           label="I can code"
-          hint="Shows files, the terminal, Git, models and numbers. Nothing is lost by switching."
+          hint="Shows files, the terminal, Git, models and numbers. The same switch is at the top of the window."
           keywords="coder programmer developer expert advanced sidebar street"
         />
       </Group>
@@ -137,8 +141,8 @@ function General() {
           name="startup"
           label="When the app opens"
           options={[
-            ["start", say("Show the start screen", "Show the street")],
-            ["last", say("Open the last project", "Open what I had open last")],
+            ["start", "Show the start screen"],
+            ["last", "Open the last project"],
           ]}
         />
         <Select
@@ -151,7 +155,7 @@ function General() {
           ]}
         />
       </Group>
-      <Group title={say("While the agent works", "While the cat works")}>
+      <Group title="While the agent works">
         <Toggle
           name="alertWaiting"
           label="Tell me when it needs my OK"
@@ -168,10 +172,7 @@ function General() {
         <Toggle
           name="keepAwake"
           label="Keep the PC awake"
-          hint={say(
-            "Windows does not go to sleep during a run. The screen can still turn off.",
-            "Windows does not go to sleep while the cat works. The screen can still turn off.",
-          )}
+          hint="Windows does not go to sleep during a run. The screen can still turn off."
           keywords="sleep power"
         />
       </Group>
@@ -180,39 +181,6 @@ function General() {
 }
 
 // ---------- Appearance ----------
-
-const themes: { id: Settings["theme"]; label: string; preview: string[] }[] = [
-  { id: "system", label: "Match Windows", preview: ["dark", "light"] },
-  { id: "dark", label: "Dark", preview: ["dark"] },
-  { id: "light", label: "Light", preview: ["light"] },
-  { id: "grey", label: "Grey", preview: ["grey"] },
-  { id: "midnight", label: "Midnight", preview: ["midnight"] },
-  { id: "ember", label: "Ember", preview: ["ember"] },
-  { id: "forest", label: "Forest", preview: ["forest"] },
-  { id: "plum", label: "Plum", preview: ["plum"] },
-  { id: "contrast", label: "High contrast", preview: ["contrast"] },
-  { id: "paper", label: "Paper", preview: ["paper"] },
-  { id: "mint", label: "Mint", preview: ["mint"] },
-  { id: "sky", label: "Sky", preview: ["sky"] },
-];
-
-/** A tiny drawing of the app in the theme's real colours. */
-const Preview = ({ theme }: { theme: string }) => (
-  <span data-theme={theme} className="flex h-full flex-1 bg-wing">
-    <span className="grid w-1/3 content-start gap-2 p-2">
-      {[0, 1, 2].map((n) => (
-        <span key={n} className="h-1 rounded-full bg-edge" />
-      ))}
-    </span>
-    <span className="flex flex-1 flex-col gap-2 bg-stage p-2">
-      <span className="h-3 w-2/3 self-end rounded-sm bg-raised" />
-      <span className="h-1 w-4/5 rounded-full bg-text" />
-      <span className="h-1 w-1/3 rounded-full bg-track" />
-      <span className="h-1 w-3/5 rounded-full bg-muted" />
-      <span className="mt-auto h-4 rounded-sm bg-raised" />
-    </span>
-  </span>
-);
 
 /** Takes the colours of a VS Code theme over. */
 function ImportTheme() {
@@ -266,54 +234,16 @@ function ImportTheme() {
 }
 
 function Appearance() {
-  const theme = useApp((s) => s.settings.theme);
-  const own = useApp((s) => s.settings.myTheme);
-  const coder = useApp((s) => s.settings.coder);
-  const say = useWords();
   return (
     <>
       <Group title="Look">
-        <Row
-          label="Theme"
-          keywords="dark light colour color mode midnight ember forest plum contrast paper mint sky"
-          stacked
-        >
-          <div
-            role="radiogroup"
-            aria-label="Theme"
-            className="grid max-w-[620px] grid-cols-4 gap-3 @max-lg:grid-cols-3"
-          >
-            {[
-              ...themes,
-              ...(own ? [{ id: "mine" as const, label: own.name, preview: ["mine"] }] : []),
-            ].map((t) => (
-              <label key={t.id} className="group">
-                <input
-                  type="radio"
-                  name="theme"
-                  className="peer sr-only"
-                  checked={theme === t.id}
-                  onChange={() => changeSettings({ theme: t.id })}
-                />
-                <span className="flex h-20 overflow-hidden rounded-lg border border-rule outline-2 outline-transparent group-hover:border-edge peer-checked:outline-text peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text">
-                  {t.preview.map((p) => (
-                    <Preview key={p} theme={p} />
-                  ))}
-                </span>
-                <span className="mt-2 block text-muted peer-checked:text-text">{t.label}</span>
-              </label>
-            ))}
-          </div>
-        </Row>
-        {coder && <ImportTheme />}
+        <ThemePicker />
+        <ImportTheme />
         <Accent />
         <Select
           name="pet"
           label="Pet"
-          hint={say(
-            "It lives on the message box and shows how things stand: it types while the agent works, waits for you and pounces on bugs. Say thanks, or click it.",
-            "It shows how things stand: it works, waits for you and is glad when something is done. Say thanks, or click it.",
-          )}
+          hint="It lives on the message box and shows how things stand: it types while the agent works, waits for you and pounces on bugs. Say thanks, or click it."
           keywords="pet companion cat bunny slime robot fun mascot pixel"
           options={[
             ["cat", "The Straycode cat"],
@@ -329,24 +259,21 @@ function Appearance() {
           hint="Off: it only shows how things stand."
           keywords="speech bubble quiet"
         />
-        {/* The street is what lives here without "I can code". */}
-        {coder && (
-          <Select
-            name="scene"
-            label="Living background"
-            hint="Something calm that moves behind everything, quieter while you read. It rests when you use another program."
-            keywords="scene animated street city stars aurora rain embers fireflies wallpaper"
-            options={[
-              ["street", "Street at night"],
-              ["stars", "Stars"],
-              ["aurora", "Aurora"],
-              ["rain", "Rain"],
-              ["embers", "Embers"],
-              ["fireflies", "Fireflies"],
-              ["none", "None"],
-            ]}
-          />
-        )}
+        <Select
+          name="scene"
+          label="Living background"
+          hint="Something calm that moves behind everything, quieter while you read. It rests when you use another program."
+          keywords="scene animated street city stars aurora rain embers fireflies wallpaper"
+          options={[
+            ["street", "Street at night"],
+            ["stars", "Stars"],
+            ["aurora", "Aurora"],
+            ["rain", "Rain"],
+            ["embers", "Embers"],
+            ["fireflies", "Fireflies"],
+            ["none", "None"],
+          ]}
+        />
         <Select
           name="zoom"
           label="Size of everything"
@@ -379,123 +306,73 @@ function Appearance() {
             ["wide", "Wide"],
           ]}
         />
-        {coder && (
-          <>
-            <Select
-              name="finished"
-              label="Steps of finished work"
-              hint="One line that opens with a click, or every step."
-              keywords="fold steps worked"
-              options={[
-                ["fold", "Folded into one line"],
-                ["open", "All of them"],
-              ]}
-            />
-            <Select
-              name="thinking"
-              label="The model's thoughts"
-              hint="Only some models show what they think."
-              keywords="thinking reasoning"
-              options={[
-                ["fold", "Folded"],
-                ["open", "Open"],
-                ["hide", "Hidden"],
-              ]}
-            />
-            <Select
-              name="diffs"
-              label="Changes to files"
-              hint="Folded ones open with a click. Changes that need your OK are always shown."
-              keywords="diff"
-              options={[
-                ["small", "Open small ones"],
-                ["all", "Open all"],
-                ["none", "Fold all"],
-              ]}
-            />
-            <Select
-              name="review"
-              label="Review screen"
-              hint="Narrow windows always show one below the other."
-              keywords="diff changes side by side"
-              options={[
-                ["split", "Side by side"],
-                ["unified", "One below the other"],
-              ]}
-            />
-            <Toggle
-              name="runFacts"
-              label="Show how long it took"
-              hint="Below each finished run. Point at it for tokens and speed."
-              keywords="stats usage"
-            />
-          </>
-        )}
+        <Select
+          name="finished"
+          label="Steps of finished work"
+          hint="One line that opens with a click, or every step."
+          keywords="fold steps worked"
+          options={[
+            ["fold", "Folded into one line"],
+            ["open", "All of them"],
+          ]}
+        />
+        <Select
+          name="thinking"
+          label="The model's thoughts"
+          hint="Only some models show what they think."
+          keywords="thinking reasoning"
+          options={[
+            ["fold", "Folded"],
+            ["open", "Open"],
+            ["hide", "Hidden"],
+          ]}
+        />
+        <Select
+          name="diffs"
+          label="Changes to files"
+          hint="Folded ones open with a click. Changes that need your OK are always shown."
+          keywords="diff"
+          options={[
+            ["small", "Open small ones"],
+            ["all", "Open all"],
+            ["none", "Fold all"],
+          ]}
+        />
+        <Select
+          name="review"
+          label="Review screen"
+          hint="Narrow windows always show one below the other."
+          keywords="diff changes side by side"
+          options={[
+            ["split", "Side by side"],
+            ["unified", "One below the other"],
+          ]}
+        />
+        <Toggle
+          name="runFacts"
+          label="Show how long it took"
+          hint="Below each finished run. Point at it for tokens and speed."
+          keywords="stats usage"
+        />
       </Group>
-      {coder && (
-        <Group title="First screen and sidebar">
-          <Toggle
-            name="starters"
-            label="Ideas"
-            hint="The buttons under the message box on the first screen."
-            keywords="suggestions starters home"
-          />
-          <Select
-            name="taskRows"
-            label="Chats in the sidebar"
-            keywords="compact dense list"
-            options={[
-              ["two", "Name, state and changes"],
-              ["one", "Only the name"],
-            ]}
-          />
-        </Group>
-      )}
+      <Group title="First screen and sidebar">
+        <Toggle
+          name="starters"
+          label="Ideas"
+          hint="The buttons under the message box on the first screen."
+          keywords="suggestions starters home"
+        />
+        <Select
+          name="taskRows"
+          label="Chats in the sidebar"
+          keywords="compact dense list"
+          options={[
+            ["two", "Name, state and changes"],
+            ["one", "Only the name"],
+          ]}
+        />
+      </Group>
     </>
-  );
-}
-
-const ACCENTS: [Settings["accent"], string][] = [
-  ["theme", "The theme's own"],
-  ["blue", "Blue"],
-  ["green", "Green"],
-  ["orange", "Orange"],
-  ["pink", "Pink"],
-  ["purple", "Purple"],
-  ["red", "Red"],
-];
-
-/** The one colour that switches, bars and marks have. */
-function Accent() {
-  const accent = useApp((s) => s.settings.accent);
-  return (
-    <Row
-      label="Colour"
-      hint="For switches, charts and what is going on now."
-      keywords="accent color blue green orange pink purple red"
-    >
-      <div role="radiogroup" aria-label="Colour" className="flex gap-2">
-        {ACCENTS.map(([id, name]) => (
-          <label key={id} data-tip={name}>
-            <input
-              type="radio"
-              name="accent"
-              aria-label={name}
-              className="peer sr-only"
-              checked={accent === id}
-              onChange={() => changeSettings({ accent: id })}
-            />
-            <span
-              data-accent={id}
-              data-theme={id === "theme" ? document.documentElement.dataset.theme : undefined}
-              className="grid size-6 place-items-center rounded-full bg-track text-xs font-semibold text-stage outline-2 outline-offset-2 outline-transparent transition-transform hover:scale-110 active:scale-95 peer-checked:outline-text peer-focus-visible:outline-text"
-            >
-              {id === "theme" && "A"}
-            </span>
-          </label>
-        ))}
-      </div>
-    </Row>
   );
 }
 
@@ -1116,9 +993,10 @@ function Agent() {
         <Select
           name="commandMinutes"
           label="Longest command"
-          hint="A command that runs longer is ended."
+          hint="A command that runs longer is ended. Automatic: 5 minutes, 30 for installing and an hour for converting films."
           keywords="timeout limit"
           options={[
+            [0, "Automatic"],
             [1, "1 minute"],
             [5, "5 minutes"],
             [15, "15 minutes"],
@@ -1391,6 +1269,13 @@ function Models() {
 
 // ---------- Data ----------
 
+const COPIES: Clearing = {
+  title: (days) =>
+    days ? `Delete copies older than ${days} days?` : "Delete all copies for undo?",
+  body: "Your files stay as they are now. Those changes can't be undone any more.",
+  yes: "Delete copies",
+};
+
 function Data() {
   const away = useApp((s) =>
     s.services?.connected
@@ -1399,66 +1284,22 @@ function Data() {
       .join(" or "),
   );
   const dataDir = useApp((s) => s.dataDir);
-  const coder = useApp((s) => s.settings.coder);
-  const say = useWords();
-  const [space, setSpace] = useState<Space | null>(null);
-  useEffect(() => {
-    api.space().then(setSpace, fail);
-  }, []);
-  const clear = async (days: number) => {
-    const answer = await ask({
-      title: say(
-        days ? `Delete copies older than ${days} days?` : "Delete all copies for undo?",
-        days ? `Delete versions older than ${days} days?` : "Delete all older versions?",
-      ),
-      body: say(
-        "Your files stay as they are now. Those changes can't be undone any more.",
-        "Everything you made stays as it is now. You can't go back to those versions any more.",
-      ),
-      actions: [{ id: "delete", label: say("Delete copies", "Delete versions"), kind: "danger" }],
-    });
-    if (!answer) return;
-    try {
-      await api.clearCopies(days);
-      setSpace(await api.space());
-    } catch (e) {
-      fail(e);
-    }
-  };
-  const reset = async () => {
-    const answer = await ask({
-      title: "Reset all settings?",
-      body: say(
-        "Everything on these pages goes back to how it was at first. Tasks, files and instructions for single projects stay.",
-        "Everything on these pages goes back to how it was at first. What you made and wrote stays.",
-      ),
-      actions: [{ id: "reset", label: "Reset", kind: "danger" }],
-    });
-    if (answer) resetSettings();
-  };
+  const { space, clear } = useSpace();
   return (
     <>
       <Group title="On this PC">
         <Row
-          label={say("Where everything is kept", "What the app remembers")}
-          hint={say(
-            <span className="selectable break-all">{dataDir}</span>,
-            "Your talks with the cat and these settings are only on this PC. We have no copy.",
-          )}
+          label="Where everything is kept"
+          hint={<span className="selectable break-all">{dataDir}</span>}
           keywords="folder location database"
         >
-          <Button onClick={() => api.openDataFolder().catch(fail)}>
-            {say("Open folder", "Show it")}
-          </Button>
+          <Button onClick={() => api.openDataFolder().catch(fail)}>Open folder</Button>
         </Row>
         <Row
           label="Space used"
           hint={
             space
-              ? say(
-                  `${space.tasks} ${space.tasks === 1 ? "task" : "tasks"}, and ${space.count} ${space.count === 1 ? "copy" : "copies"} of changed files for undo (${fileSize(space.copies)})`,
-                  `${count(space.tasks, "talk")} with the cat, and older versions of what you made (${fileSize(space.copies)})`,
-                )
+              ? `${space.tasks} ${space.tasks === 1 ? "task" : "tasks"}, and ${space.count} ${space.count === 1 ? "copy" : "copies"} of changed files for undo (${fileSize(space.copies)})`
               : "Counting"
           }
           keywords="storage size disk"
@@ -1468,41 +1309,38 @@ function Data() {
       </Group>
       <Group title="Cleaning up">
         <Row
-          label={say("Copies for undo", "Older versions")}
-          hint={say(
-            "They are kept until you delete their task.",
-            "With them you can go back to how something was before.",
-          )}
+          label="Copies for undo"
+          hint="They are kept until you delete their task."
           keywords="snapshots clear delete"
         >
           <div className="flex gap-2">
-            <Button disabled={!space?.count} onClick={() => clear(30)}>
+            <Button disabled={!space?.count} onClick={() => clear(30, COPIES)}>
               Older than 30 days
             </Button>
-            <Button disabled={!space?.count} onClick={() => clear(0)}>
+            <Button disabled={!space?.count} onClick={() => clear(0, COPIES)}>
               All
             </Button>
           </div>
         </Row>
         <Row label="Settings" hint="Back to how they were at first." keywords="reset default">
-          <Button onClick={reset}>Reset all</Button>
+          <Button
+            onClick={() =>
+              askReset(
+                "Everything on these pages goes back to how it was at first. Tasks, files and instructions for single projects stay.",
+              )
+            }
+          >
+            Reset all
+          </Button>
         </Row>
       </Group>
       <Group title="Privacy">
         <Row
-          label={
-            away
-              ? say(`Tasks with ${away} leave this PC`, `What the cat needs goes to ${away}`)
-              : "Nothing is sent away"
-          }
+          label={away ? `Tasks with ${away} leave this PC` : "Nothing is sent away"}
           hint={
-            !coder
-              ? away
-                ? `What you write and what is in your game are sent there, so that the cat can think. What it thinks about on this PC stays here. There is no account and no tracking by this app.`
-                : "There is no account and no tracking. Nothing you write or make leaves this PC until you choose an online way for the cat to think."
-              : away
-                ? `What the agent reads in such a task goes to the service you chose. Tasks with a model on this PC stay here. There is no account and no tracking by this app. Commands you allow are programs of their own and can use the internet.`
-                : "There is no account and no tracking. What the agent reads goes to models on this PC only. Commands you allow are programs of their own and can use the internet."
+            away
+              ? `What the agent reads in such a task goes to the service you chose. Tasks with a model on this PC stay here. There is no account and no tracking by this app. Commands you allow are programs of their own and can use the internet.`
+              : "There is no account and no tracking. What the agent reads goes to models on this PC only. Commands you allow are programs of their own and can use the internet."
           }
           keywords="privacy telemetry"
         />
@@ -1659,19 +1497,16 @@ interface Section {
   about?: string;
   /** Tiles and charts need more room than rows do. */
   wide?: boolean;
-  /** Also there without "I can code", with these words where they differ. */
-  plain?: { label?: string; about?: string; icon?: LucideIcon; wide?: boolean };
 }
 
 const sections: Section[] = [
-  { id: "general", label: "General", icon: SettingsIcon, body: General, plain: {} },
+  { id: "general", label: "General", icon: SettingsIcon, body: General },
   {
     id: "appearance",
     label: "Appearance",
     icon: Palette,
     body: Appearance,
     about: "Themes, colour, the pet and how conversations look.",
-    plain: { about: "Themes, colour, the pet and the size of everything." },
   },
   {
     id: "services",
@@ -1680,12 +1515,6 @@ const sections: Section[] = [
     body: ServicesPage,
     part: "Models",
     wide: true,
-    plain: {
-      label: "The cat's thinking",
-      about: "What it thinks with, and where your words go for that.",
-      icon: Lightbulb,
-      wide: false,
-    },
   },
   {
     id: "models",
@@ -1721,13 +1550,49 @@ const sections: Section[] = [
   { id: "connectors", label: "Connectors", icon: Plug, body: ConnectorsPage, wide: true },
   { id: "editor", label: "Editor", icon: Type, body: Editor, part: "More" },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard, body: Shortcuts },
-  { id: "data", label: "Data and privacy", icon: Database, body: Data, plain: {} },
-  { id: "about", label: "About", icon: Info, body: About, plain: {} },
+  { id: "data", label: "Data and privacy", icon: Database, body: Data },
+  { id: "about", label: "About", icon: Info, body: About },
 ];
 
-const plainSections: Section[] = sections.flatMap(({ plain, part: _, ...s }) =>
-  plain ? [{ ...s, ...plain }] : [],
-);
+/** Without "I can code". Pages that others lead to keep their names, so the way there stays. */
+const plainSections: Section[] = [
+  { id: "general", label: "You", icon: Smile, body: EasyYou, wide: true },
+  {
+    id: "appearance",
+    label: "Look",
+    icon: Palette,
+    body: EasyLook,
+    about: "Colours, the street, your pet and how big everything is.",
+    wide: true,
+  },
+  {
+    id: "games",
+    label: "Games",
+    icon: Gamepad2,
+    body: EasyGames,
+    about: "How it feels while you play.",
+    wide: true,
+  },
+  {
+    id: "services",
+    label: "AI",
+    icon: Lightbulb,
+    body: EasyAi,
+    about: "What the cat thinks with, what is left, and where your words go for that.",
+    wide: true,
+  },
+  { id: "data", label: "My stuff", icon: Database, body: EasyStuff, wide: true },
+  { id: "shortcuts", label: "Keys", icon: Keyboard, body: EasyKeys, wide: true },
+  {
+    id: "notices",
+    label: "Notices",
+    icon: Bell,
+    body: EasyNotices,
+    about: "What it tells you while you do something else.",
+    wide: true,
+  },
+  { id: "about", label: "About", icon: Info, body: About },
+];
 
 function Found({ section }: { section: (typeof sections)[number] }) {
   const query = useContext(Query);
@@ -1813,7 +1678,7 @@ export function SettingsPage() {
         className="min-w-0 flex-1 overflow-y-auto bg-stage px-8 pt-8 pb-16 [scrollbar-gutter:stable]"
       >
         {/* Every page is as wide as the widest, so their titles stand in one place. */}
-        <div className="page-in mx-auto max-w-[860px]">
+        <div className={`page-in mx-auto ${coder ? "max-w-[860px]" : "max-w-[1120px]"}`}>
           <h2 className="font-pixel text-3xl leading-none">
             {searching ? `Settings for "${query.trim()}"` : current.label}
           </h2>

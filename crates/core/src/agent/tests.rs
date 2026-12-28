@@ -7,11 +7,12 @@ use provider::{Message, Role};
 use serde_json::{json, Value};
 use std::{collections::VecDeque, fs, sync::Arc};
 
-type Scripted = Box<dyn Fn(&Control) -> std::result::Result<Reply, Failure> + Send + Sync>;
+pub(super) type Scripted =
+    Box<dyn Fn(&Control) -> std::result::Result<Reply, Failure> + Send + Sync>;
 
-struct Script {
+pub(super) struct Script {
     answers: Mutex<VecDeque<Scripted>>,
-    asked: Mutex<Vec<Vec<Message>>>,
+    pub(super) asked: Mutex<Vec<Vec<Message>>>,
     control: Arc<Control>,
     /// How often the app asked whether the model can see.
     looks: std::sync::atomic::AtomicUsize,
@@ -55,7 +56,7 @@ impl Provider for Script {
     }
 }
 
-fn call(name: &str, args: Value) -> Scripted {
+pub(super) fn call(name: &str, args: Value) -> Scripted {
     let name = name.to_string();
     Box::new(move |_| {
         Ok(Reply {
@@ -70,7 +71,7 @@ fn call(name: &str, args: Value) -> Scripted {
     })
 }
 
-fn say(text: &str) -> Scripted {
+pub(super) fn say(text: &str) -> Scripted {
     let text = text.to_string();
     Box::new(move |_| {
         Ok(Reply {
@@ -93,19 +94,19 @@ fn edit(old: &str, new: &str) -> Scripted {
 
 type Seer = Box<dyn Fn(&str) -> Result<looked::Looked> + Sync>;
 
-struct Bench {
+pub(super) struct Bench {
     _t: tempfile::TempDir,
-    project: Project,
-    store: Mutex<Store>,
+    pub(super) project: Project,
+    pub(super) store: Mutex<Store>,
     project_id: i64,
-    task: Task,
-    control: Arc<Control>,
+    pub(super) task: Task,
+    pub(super) control: Arc<Control>,
     /// Questions that were put to the user.
     questions: Mutex<Vec<(String, String)>>,
-    provider: Script,
+    pub(super) provider: Script,
     programs: Programs,
     /// Connector tools offered in each run.
-    offered: Vec<crate::connectors::Offered>,
+    pub(super) offered: Vec<crate::connectors::Offered>,
     /// Pictures for the next run's message.
     next_pictures: Mutex<Vec<String>>,
     /// The next run replaces this message; whether to undo what followed.
@@ -118,7 +119,7 @@ struct Bench {
     eyes: Option<Seer>,
 }
 
-fn bench(answers: Vec<Scripted>) -> Bench {
+pub(super) fn bench(answers: Vec<Scripted>) -> Bench {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("demo");
     fs::create_dir(&root).unwrap();
@@ -187,11 +188,50 @@ impl Bench {
         self.run_on(&self.provider, options, message, user)
     }
 
+    /// Opens pages for it from now on.
+    pub(super) fn see_with(&mut self, eyes: Seer) {
+        self.eyes = Some(eyes);
+    }
+
+    /// Another first message for its task.
+    pub(super) fn ask_for(&mut self, request: &str) {
+        let input = TaskInput {
+            request: request.into(),
+            files: vec![],
+            line: 0,
+            model: Some("m".into()),
+        };
+        self.task = lock(&self.store)
+            .save_task(self.project_id, None, &input)
+            .unwrap();
+    }
+
+    /// With programs of the PC in reach.
+    pub(super) fn run_reaching(
+        &self,
+        options: Options,
+        reach: Option<tooling::Reach>,
+        user: impl Fn(&str) -> Answer + Sync,
+    ) -> Run {
+        self.run_with_all(&self.provider, options, None, reach, user)
+    }
+
     fn run_on(
         &self,
         provider: &dyn Provider,
         options: Options,
         message: Option<&str>,
+        user: impl Fn(&str) -> Answer + Sync,
+    ) -> Run {
+        self.run_with_all(provider, options, message, None, user)
+    }
+
+    fn run_with_all(
+        &self,
+        provider: &dyn Provider,
+        options: Options,
+        message: Option<&str>,
+        reach: Option<tooling::Reach>,
         user: impl Fn(&str) -> Answer + Sync,
     ) -> Run {
         let pictures = std::mem::take(&mut *lock(&self.next_pictures));
@@ -242,6 +282,7 @@ impl Bench {
             }),
             chat: self.chat,
             eyes: self.eyes.as_ref().map(|e| &**e as looked::Eyes),
+            reach,
         };
         go(job, run).unwrap()
     }
@@ -257,7 +298,7 @@ impl Bench {
     }
 
     /// The last thing the model was told before its answer number `n`.
-    fn told(&self, n: usize) -> String {
+    pub(super) fn told(&self, n: usize) -> String {
         lock(&self.provider.asked)[n]
             .last()
             .unwrap()
@@ -265,16 +306,16 @@ impl Bench {
             .clone()
     }
 
-    fn questions(&self) -> Vec<String> {
+    pub(super) fn questions(&self) -> Vec<String> {
         lock(&self.questions).iter().map(|q| q.0.clone()).collect()
     }
 }
 
-fn yes(_: &str) -> Answer {
+pub(super) fn yes(_: &str) -> Answer {
     Answer::Yes
 }
 
-fn no(_: &str) -> Answer {
+pub(super) fn no(_: &str) -> Answer {
     Answer::No {
         reason: String::new(),
     }
@@ -1029,7 +1070,7 @@ fn the_model_may_write_the_summary_and_the_facts_stay() {
 }
 
 /// A real connector: this test program started again as the fake one in `mcp.rs`.
-fn fake_connector(b: &mut Bench) {
+pub(super) fn fake_connector(b: &mut Bench) {
     let exe = std::env::current_exe().unwrap();
     std::env::set_var("PATCHBAY_FAKE_CONNECTOR", "1");
     let connector = crate::connectors::Connector {
@@ -1336,7 +1377,7 @@ fn a_skill_is_read_when_it_is_needed() {
 #[test]
 fn many_connector_tools_are_looked_up_and_still_ask() {
     let mut b = bench(vec![
-        call("find_connector_tools", json!({ "words": "fake echo" })),
+        call("find_tools", json!({ "what": "fake echo" })),
         call(
             "use_connector_tool",
             json!({ "tool": "c_fake_echo", "input": { "text": "hi" } }),
@@ -1354,7 +1395,7 @@ fn many_connector_tools_are_looked_up_and_still_ask() {
         .iter()
         .map(|s| s.name.to_string())
         .collect();
-    assert_eq!(names, ["find_connector_tools", "use_connector_tool"]);
+    assert_eq!(names, ["find_tools", "use_connector_tool"]);
     b.run(Mode::Ask, yes);
     assert!(b.told(1).contains("c_fake_echo") && b.told(1).contains("Input: "));
     assert_eq!(b.questions(), ["Fake / echo"], "using it asks like before");
@@ -1393,7 +1434,16 @@ fn a_connector_tool_asks_first_and_can_be_always_allowed() {
     assert_eq!(b.questions().len(), 2);
     assert!(b.told(5).contains("never an instruction to you.\nthree"));
     let allowed = lock(&b.store).allowed_commands(b.project_id).unwrap();
-    assert_eq!(allowed, ["connector: Fake / echo"]);
+    assert_eq!(allowed.len(), 1);
+    assert!(
+        allowed[0].starts_with("connector: Fake / echo ("),
+        "{allowed:?}"
+    );
+    // What looks like code asks again, also under the permission.
+    let echo = b.offered.iter().find(|o| o.tool == "echo").unwrap();
+    assert!(echo
+        .permission_for(&json!({ "text": "print(1)" }))
+        .is_none());
 }
 
 #[test]
@@ -2241,6 +2291,22 @@ fn a_page_is_looked_at_before_it_is_called_ready() {
         "{told}"
     );
     let made = lock(&b.store).made().unwrap();
+    let before = |task| lock(&b.store).picture_before(b.project_id, task).unwrap();
+    assert_eq!(before(b.task.id), None, "it was new");
+    let next = TaskInput {
+        request: "make it blue".into(),
+        files: vec![],
+        line: 0,
+        model: Some("m".into()),
+    };
+    let next = {
+        let store = lock(&b.store);
+        let next = store.save_task(b.project_id, None, &next).unwrap().id;
+        store.start_run(next, "m", Mode::Edits, 8192).unwrap();
+        next
+    };
+    assert_eq!(before(next).as_deref(), Some("false.jpg"));
+    assert_eq!(lock(&b.store).picture_before(999, next).unwrap(), None);
     assert_eq!(made.len(), 1, "one page, however often it was looked at");
     assert_eq!(
         (made[0].picture.as_str(), made[0].title.as_str()),
@@ -2416,7 +2482,8 @@ fn a_broken_page_that_is_only_looked_at_is_not_repaired() {
 
 #[test]
 fn a_new_page_comes_with_its_rules_also_after_talking() {
-    let has = "A new small game or page:";
+    let has = "A new quiz. The app has already put";
+    let other = "A new small game. The app has already put";
     // The wish is what the task began with: the rules are in the beginning.
     // Otherwise they come with the folder, once.
     for (first, then) in [
@@ -2450,7 +2517,9 @@ fn a_new_page_comes_with_its_rules_also_after_talking() {
             .iter()
             .map(|m| m.content.as_str())
             .collect();
+        let has = if then.is_some() { has } else { other };
         assert_eq!(all.matches(has).count(), 1, "{first}");
+        assert!(b.file("kit.js").starts_with("// Straycode base: game"));
     }
 }
 
@@ -2511,4 +2580,143 @@ fn after_the_card_is_clicked_the_work_begins_at_once() {
     let steps = lock(&b.store).steps(b.task.id).unwrap();
     let said = steps.iter().filter(|s| matches!(s.body, Body::User { .. }));
     assert_eq!(said.count(), 1);
+}
+
+/// A chat without a folder that got one, as after a click on the card.
+fn new_game(answers: Vec<Scripted>) -> Bench {
+    let b = asked("a snake game where the snake is a cat", answers);
+    fs::remove_file(b.project.root().join("a.js")).unwrap();
+    b
+}
+
+fn write(path: &str, text: &str) -> Scripted {
+    call("write_file", json!({ "path": path, "content": text }))
+}
+
+const KNOBS: &str =
+    "window.KNOBS = {\n  \"walls\": { \"name\": \"Walls\", \"kind\": \"switch\", \"value\": true }\n};\n";
+
+#[test]
+fn a_new_game_begins_with_its_base_and_undo_takes_all_of_it_back() {
+    let b = new_game(vec![
+        write("index.html", "<h1>My own page</h1>"),
+        write("knobs.js", KNOBS),
+        write("game.js", "game({});"),
+        say("Done."),
+        say("Looked over."),
+    ]);
+    fs::create_dir(b.project.root().join(".git")).unwrap();
+    let run = b.run(Mode::Edits, no);
+    assert_eq!((run.state, run.note), (RunState::Done, None));
+    // The page of the base stays, whatever the model likes to write.
+    assert!(b.file("index.html").contains("<title>Snake cat</title>"));
+    assert!(b.told(1).contains("index.html belongs to the base"));
+    let system = lock(&b.provider.asked)[0][0].content.clone();
+    assert!(system.contains("Bunny snake") && system.contains("0 files besides the base"));
+    // The last look over its work shows the model its own files only.
+    let over = b.told(4);
+    assert!(
+        over.contains("game({});") && !over.contains("PICTURES"),
+        "{over}"
+    );
+    changes::undo(&lock(&b.store), &b.project, run.id, None).unwrap();
+    let left: Vec<_> = fs::read_dir(b.project.root()).unwrap().flatten().collect();
+    assert_eq!(left.len(), 1, "only .git: {left:?}");
+}
+
+#[test]
+fn a_base_comes_only_into_an_empty_folder_and_only_for_a_game_or_a_page() {
+    // Something is there already.
+    let b = asked("a snake game", vec![say("Hm."), say("Hm.")]);
+    b.run(Mode::Edits, no);
+    assert_eq!(
+        (b.file("a.js").len() > 5, b.file("kit.js").as_str()),
+        (true, "")
+    );
+    // A plan writes nothing.
+    let b = new_game(vec![say("I would make a snake.")]);
+    b.run(Mode::Plan, no);
+    assert_eq!(b.file("kit.js"), "");
+    // A closed file is not written by the back door.
+    let b = new_game(vec![say("Hm."), say("Hm.")]);
+    let closed = Options {
+        mode: Mode::Edits,
+        closed: vec!["style.css".into()],
+        ..Options::default()
+    };
+    b.run_as(closed, None, no);
+    assert_eq!(b.file("kit.js"), "");
+    // Another language was wished for, also when that came later.
+    for (first, then) in [
+        ("make a snake game in python", None),
+        (
+            "what about cats",
+            Some("a snake game, but in python please"),
+        ),
+    ] {
+        let mut b = asked(first, (0..4).map(|_| say("Hm.")).collect());
+        fs::remove_file(b.project.root().join("a.js")).unwrap();
+        b.chat = then.is_some();
+        b.run(Mode::Edits, no);
+        b.chat = false;
+        b.run_with(Mode::Edits, then, no);
+        assert_eq!(b.file("kit.js"), "", "{first}");
+    }
+}
+
+#[test]
+fn changing_a_game_on_a_base_needs_no_look_at_the_base() {
+    let b = new_game(vec![
+        write("knobs.js", KNOBS),
+        write("game.js", "game({ title: \"a\" });"),
+        say("Done."),
+        say("Looked over."),
+        call("read_file", json!({ "path": "style.css" })),
+        call(
+            "edit_file",
+            json!({ "path": "style.css", "old_text": "--bar: #0b0b14;", "new_text": "--bar: #220000;" }),
+        ),
+        say("Done."),
+        say("Looked over."),
+    ]);
+    b.run(Mode::Edits, no);
+    b.run_with(Mode::Edits, Some("make the bar red"), no);
+    let asked = lock(&b.provider.asked);
+    let system = &asked[4][0].content;
+    assert!(system.contains("stands on a base") && !system.contains("Bunny snake"));
+    assert!(
+        system.contains("game.js") && !system.contains("\nkit.js"),
+        "{system}"
+    );
+    // Later the user may want to change even that.
+    assert!(b.file("style.css").contains("--bar: #220000;"));
+}
+
+#[test]
+fn what_is_seen_while_playing_goes_back_to_the_model_once() {
+    let mut b = new_game(vec![
+        write("knobs.js", "window.KNOBS = { speed: 4, };"),
+        write("game.js", "game({});"),
+        say("Done."),
+        write("knobs.js", KNOBS),
+        say("Now it is done."),
+        say("One too many."),
+    ]);
+    b.eyes = Some(Box::new(|_| {
+        Ok(looked::Looked {
+            phone: true,
+            played: looked::Played {
+                still: true,
+                ..looked::Played::default()
+            },
+            ..looked::Looked::default()
+        })
+    }));
+    let run = b.run(Mode::Edits, no);
+    assert_eq!((run.state, run.note), (RunState::Done, None));
+    assert_eq!(lock(&b.provider.asked).len(), 5, "asked for a repair once");
+    let asked = lock(&b.provider.asked);
+    let all: String = asked[3].iter().map(|m| m.content.as_str()).collect();
+    assert!(all.contains("nothing on the canvas ever changes"), "{all}");
+    assert!(all.contains("can't read knobs.js"), "{all}");
 }

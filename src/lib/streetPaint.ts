@@ -25,6 +25,7 @@ import {
 import { DAYLIGHT } from "./streetDay";
 import { HOUSES, type House, type Plan, windowAt } from "./streetPlan";
 import { TILE } from "./streetTile";
+import { drawWeather, type Weather } from "./streetWeather";
 
 /** How often it is drawn at most, and how often when only small things move. */
 export const FAST = 1000 / 12;
@@ -80,6 +81,7 @@ export class StreetPainter {
   press: House | null = null;
   open: House | null = null;
   moving = true;
+  weather: Weather = "clear";
   panes: Pane[] = [];
   /** The window that is being celebrated, and since when. */
   joy: { at: number; pane: number } | null = null;
@@ -136,6 +138,7 @@ export class StreetPainter {
   /** Whether more than the small things move right now. */
   busy(t: number) {
     return (
+      this.weather !== "clear" ||
       !!this.over ||
       this.dim !== (this.open ? 3 : 0) ||
       this.train(t) !== null ||
@@ -158,7 +161,11 @@ export class StreetPainter {
     const x = this.train(t);
     const bright = l.stars.map((_, i) => this.moving && Math.sin(t * 0.8 + i * 2) > 0.75);
     const joy = this.celebrates(t);
-    const now = [key, wave, step, others, x, bright.join(), joy ? t : ""].join("|");
+    // Without movement it hangs in the air: still to be seen, and calm.
+    const fall = this.weather === "clear" ? -1 : this.moving ? Math.floor(t * 12) / 12 : 0;
+    const now = [key, wave, step, others, x, bright.join(), joy ? t : "", this.weather, fall].join(
+      "|",
+    );
     if (now === this.last) return;
     this.last = now;
 
@@ -190,6 +197,7 @@ export class StreetPainter {
       for (const at of [0, 16, 32]) r(SCREENS.x + at, SCREENS.y, 9, SCREENS.h, this.light.veil);
     }
     ctx.restore();
+    if (fall >= 0) drawWeather(ctx, this.weather, p, fall, this.light === LIGHT.day);
     if (joy) this.celebrate(t, p, r);
   }
 
@@ -306,7 +314,7 @@ export class StreetPainter {
     } else if (house === "pages") {
       shopLive(r, b.h, on, open);
       if (on) plain(8, b.h - 52, 48, 13, "#143c42");
-      neon(plain, "Pages", 32, b.h - 51, on, NEON.pages);
+      neon(plain, "Tools", 32, b.h - 51, on, NEON.pages);
     } else {
       homeDoor(r, b.h, on, open);
       this.windows(c, r, t, on, p);

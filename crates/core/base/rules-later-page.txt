@@ -1,0 +1,1 @@
+This small page stands on a base from the app: base.css gives it its look, kit.js offers $, load, save, pick, random, say("short message"), party() and play("click"). Leave these two alone; more looks go into a <style> in index.html. An element with data-knob="title" always shows that knob; colour and look work by themselves.

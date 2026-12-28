@@ -1,0 +1,261 @@
+/* "Colour" is a knob: grades.js sets it. */
+:root {
+  --ground: #12121b;
+  --card: #1f1f2d;
+  --edge: #44445e;
+  --text: #f0eeeb;
+  --soft: #b5b0c0;
+  --colour: #ffc774;
+  scrollbar-color: #7a7a92 transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 17px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+#scene {
+  height: clamp(110px, 20vh, 220px);
+  overflow: hidden;
+  background: #0b0b18;
+  border-bottom: 5px solid var(--colour);
+}
+
+#screen {
+  display: block;
+  image-rendering: pixelated;
+}
+
+main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 16px 16px 40px;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0 0 10px;
+  font-size: 19px;
+}
+
+#so-far,
+.hint {
+  margin: 0;
+  color: var(--soft);
+}
+
+.hint {
+  margin-top: 8px;
+  font-size: 15px;
+}
+
+/* The answer: the one thing to read. */
+#answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  margin: 12px 0 18px;
+  padding: 14px 18px;
+  background: var(--card);
+  border-left: 6px solid var(--colour);
+}
+
+#big {
+  color: var(--colour);
+  font-size: 46px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+#answer p {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 19px;
+}
+
+#answer.safe {
+  border-color: #63c176;
+}
+
+#answer.safe #big {
+  color: #63c176;
+}
+
+#answer.never {
+  border-color: #f0817c;
+}
+
+#answer.never #big {
+  color: #f0817c;
+  font-size: 36px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
+  gap: 24px 32px;
+  align-items: start;
+}
+
+ul {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 72px 36px;
+  gap: 8px;
+}
+
+.head {
+  margin-bottom: 4px;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+input {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+input:hover {
+  border-color: #66668a;
+}
+
+input.wrong {
+  border-color: #f0817c;
+}
+
+button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.remove {
+  background: none;
+  color: var(--soft);
+  font-size: 22px;
+}
+
+.remove:hover {
+  background: #34344a;
+  color: var(--text);
+}
+
+.remove:active {
+  background: #282838;
+}
+
+.quiet {
+  padding: 8px 16px;
+  background: #34344a;
+  box-shadow: 0 4px 0 #24243a;
+}
+
+.quiet:hover {
+  background: #44445e;
+}
+
+.quiet:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #24243a;
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.field input {
+  width: 72px;
+  text-align: center;
+}
+
+#goals {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+#goals button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px;
+  background: #34344a;
+  box-shadow: 0 4px 0 #24243a;
+  font-variant-numeric: tabular-nums;
+}
+
+#goals button:hover {
+  background: #44445e;
+}
+
+#goals button:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #24243a;
+}
+
+#goals button[aria-pressed="true"] {
+  background: var(--colour);
+  color: #1d1608;
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--colour) 65%, #000000);
+}
+
+.what-if {
+  display: block;
+  margin-top: 18px;
+}
+
+.what-if input {
+  display: block;
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--colour);
+}
+
+#guess-result {
+  color: var(--soft);
+}

@@ -237,10 +237,54 @@ impl Project {
         }
         for part in rel.split(['/', '\\']) {
             check_name(part)?;
+            if short_name(&out, part) {
+                return Err(Error::forbidden(
+                    "That is the short name Windows keeps for old programs. Use the file's full name.",
+                ));
+            }
             out.push(part);
         }
         Ok(out)
     }
+
+    /// The rules for secret and closed files go by names, so they need the real
+    /// one. Refuses a path that is another name for something: a link inside the
+    /// project, or a spelling Windows takes for the same. Capitals don't matter.
+    pub fn ensure_real_name(&self, rel: &str) -> Result<()> {
+        let joined = self.join(rel)?;
+        let mut there = joined.as_path();
+        // Of something new, the folder it goes into.
+        while std::fs::symlink_metadata(there).is_err() && there != self.root {
+            there = there.parent().unwrap_or(&self.root);
+        }
+        let real = dunce::canonicalize(there)?;
+        self.ensure_inside(&real)?;
+        let same = |p: &Path| p.to_string_lossy().to_lowercase();
+        if same(&real) == same(there) {
+            return Ok(());
+        }
+        let name = real.strip_prefix(&self.root).unwrap_or(&real);
+        Err(Error::forbidden(format!(
+            "{rel} is only another name for {}. Nothing was done. Use that name.",
+            name.to_string_lossy().replace('\\', "/")
+        )))
+    }
+}
+
+/// Whether this is the second, short name Windows gives files, such as `ENV~1`
+/// for `.env`. A file may really be called like that; then the folder lists it.
+fn short_name(folder: &Path, name: &str) -> bool {
+    let digit = |i: usize| name.as_bytes().get(i + 1).is_some_and(u8::is_ascii_digit);
+    if !name.match_indices('~').any(|(i, _)| digit(i))
+        || std::fs::symlink_metadata(folder.join(name)).is_err()
+    {
+        return false;
+    }
+    let wanted = name.to_lowercase();
+    !std::fs::read_dir(folder).is_ok_and(|all| {
+        all.flatten()
+            .any(|e| e.file_name().to_string_lossy().to_lowercase() == wanted)
+    })
 }
 
 /// Validates one path component. Windows rules apply on every platform, so a
@@ -307,6 +351,78 @@ mod tests {
         assert!(p.resolve("src\\a.txt").is_ok());
         assert!(p.resolve_entry("src/new file.txt").is_ok());
         assert!(p.resolve_entry(".gitignore").is_ok());
+    }
+
+    /// The short name of a file, if this drive has them.
+    #[cfg(windows)]
+    fn short(path: &Path) -> Option<String> {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut out = [0u16; 1024];
+        // SAFETY: the name ends with zero, and the buffer has the size given.
+        let n = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+                wide.as_ptr(),
+                out.as_mut_ptr(),
+                out.len() as u32,
+            )
+        };
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&out[..n as usize]));
+        let name = short.file_name()?.to_string_lossy().into_owned();
+        name.contains('~').then_some(name)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_name_of_a_file_is_not_taken() {
+        let (_t, p) = project();
+        for name in [".env", ".npmrc", "credentials.json"] {
+            let path = p.root().join(name);
+            fs::write(&path, "x").unwrap();
+            let Some(short) = short(&path) else {
+                println!("no short names on this drive");
+                return;
+            };
+            for bad in [short.clone(), short.to_lowercase()] {
+                assert!(p.resolve(&bad).is_err(), "{bad}");
+                assert!(p.resolve_entry(&bad).is_err(), "{bad}");
+                assert!(p.check_new(&bad).is_err(), "{bad}");
+                assert!(p.ensure_real_name(&bad).is_err(), "{bad}");
+                assert!(!p.exists(&bad));
+            }
+        }
+        // Dots, spaces and streams were refused before.
+        for bad in [".env.", ".env ", ".env::$DATA", ".env:x", "src./a.txt"] {
+            assert!(
+                p.resolve(bad).is_err() && p.resolve_entry(bad).is_err(),
+                "{bad}"
+            );
+        }
+        // A name that only looks like one is fine.
+        fs::write(p.root().join("draft~1.txt"), "x").unwrap();
+        assert!(p.resolve("DRAFT~1.txt").is_ok() && p.resolve_entry("new~2.txt").is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_real_name_counts() {
+        let (_t, p) = project();
+        fs::create_dir(p.root().join("private")).unwrap();
+        let done = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([p.root().join("open"), p.root().join("private")])
+            .output()
+            .unwrap();
+        assert!(done.status.success());
+        assert!(p.resolve("open").is_ok(), "it stays inside");
+        for bad in ["open", "open/new.txt", "open/deep/new.txt"] {
+            let e = p.ensure_real_name(bad).unwrap_err();
+            assert!(e.message.contains("another name for private"), "{bad}");
+        }
+        for good in ["", "src/A.TXT", "new/deep/a.txt", "private/x"] {
+            assert!(p.ensure_real_name(good).is_ok(), "{good}");
+        }
+        assert!(p.ensure_real_name("../x").is_err());
     }
 
     #[test]

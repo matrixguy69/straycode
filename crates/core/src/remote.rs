@@ -9,6 +9,7 @@
 use crate::{
     agent::provider::Stop,
     keys::{Keys, Secret},
+    mcp::Patience,
     signin, Error, ErrorCode, Result,
 };
 use serde_json::{json, Value};
@@ -23,7 +24,7 @@ use std::{
 use ureq::{http::Uri, tls};
 
 /// Bytes of one answer at most.
-const MOST: u64 = 4 * 1024 * 1024;
+const MOST: u64 = crate::mcp::MOST_LINE;
 const VERSION: &str = "2025-06-18";
 /// Time for each small question of the sign-in.
 const SHORT: Duration = Duration::from_secs(20);
@@ -46,6 +47,12 @@ fn now() -> u64 {
 pub fn is_address(line: &str) -> bool {
     let line = line.trim().to_ascii_lowercase();
     line.starts_with("https://") || line.starts_with("http://")
+}
+
+/// Whether an address belongs to a program on this PC. What is asked there does
+/// not go to the internet, but such a program may reach files like any other.
+pub fn is_on_this_pc(line: &str) -> bool {
+    is_address(line) && address(line.trim()).is_ok_and(|uri| is_here(&uri))
 }
 
 fn is_here(uri: &Uri) -> bool {
@@ -139,8 +146,13 @@ struct Reply {
     message: Option<Value>,
 }
 
-/// Finds the answer to question `id` in a stream of events.
-fn from_events(body: impl Read, id: Option<u64>) -> Option<Value> {
+/// Finds the answer to question `id` in a stream of events. `on` hears about
+/// signs of life; when it says no, nobody waits any more.
+fn from_events(
+    body: impl Read,
+    id: Option<u64>,
+    on: &mut dyn FnMut(Value) -> bool,
+) -> Option<Value> {
     let mut lines = BufReader::new(body);
     let mut data = String::new();
     let mut line = Vec::new();
@@ -157,6 +169,10 @@ fn from_events(body: impl Read, id: Option<u64>) -> Option<Value> {
                 if v.get("method").is_none() && v["id"].as_u64() == id {
                     return Some(v);
                 }
+                let ours = v["params"]["progressToken"].as_u64() == id;
+                if crate::mcp::is_progress(&v) && ours && !on(v) {
+                    return None;
+                }
             }
             data.clear();
         }
@@ -172,6 +188,7 @@ fn post(
     session: Option<&str>,
     message: &Value,
     limit: Duration,
+    on: &mut dyn FnMut(Value) -> bool,
 ) -> Result<Reply> {
     let here = is_here(&address(url)?);
     let mut ask = agent(here, limit)
@@ -206,7 +223,7 @@ fn post(
     if reply.status == 200 && id.is_some() {
         let body = answer.into_body().into_reader().take(MOST);
         reply.message = if events {
-            from_events(body, id)
+            from_events(body, id, on)
         } else {
             serde_json::from_reader::<_, Value>(body)
                 .ok()
@@ -235,17 +252,37 @@ pub struct Online {
     url: String,
     /// Where its token is kept, and under which name.
     keys: Option<(Keys, String)>,
+    /// Programs that may answer at this address, if it is one of ours on this PC.
+    owners: Vec<String>,
     session: Mutex<Option<String>>,
     next: AtomicU64,
+}
+
+/// What comes back from the thread that asks.
+enum Came {
+    Progress(Value),
+    Reply(Result<Reply>),
 }
 
 impl Online {
     /// Introduces the app to the server.
     pub fn start(name: &str, url: &str, keys: Option<(Keys, String)>) -> Result<Self> {
+        let owners = crate::toolbox::link(url).map_or(&[][..], |l| l.owners);
+        let owners = owners.iter().map(|o| o.to_string()).collect();
+        Self::start_at(name, url, keys, owners)
+    }
+
+    fn start_at(
+        name: &str,
+        url: &str,
+        keys: Option<(Keys, String)>,
+        owners: Vec<String>,
+    ) -> Result<Self> {
         let online = Self {
             name: name.to_owned(),
             url: check(url)?,
             keys,
+            owners,
             session: Mutex::new(None),
             next: AtomicU64::new(1),
         };
@@ -253,10 +290,23 @@ impl Online {
         Ok(online)
     }
 
+    /// One that is not there.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self {
+            name: "None".into(),
+            url: "http://127.0.0.1:1/".into(),
+            keys: None,
+            owners: Vec::new(),
+            session: Mutex::new(None),
+            next: AtomicU64::new(1),
+        }
+    }
+
     fn begin(&self, stop: Option<&Stop>) -> Result<()> {
         *self.session.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let id = self.next.fetch_add(1, Ordering::SeqCst);
-        let reply = self.send(&hello(id), crate::mcp::START_TIME, stop)?;
+        let reply = self.send(&hello(id), crate::mcp::START_TIME.into(), stop, &mut |_| {})?;
         if reply.message.is_none() {
             return Err(self.trouble(&format!(
                 "did not answer like a connector (code {})",
@@ -266,8 +316,9 @@ impl Online {
         *self.session.lock().unwrap_or_else(|e| e.into_inner()) = reply.session;
         self.send(
             &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            SHORT,
+            SHORT.into(),
             stop,
+            &mut |_| {},
         )?;
         Ok(())
     }
@@ -283,61 +334,127 @@ impl Online {
         ))
     }
 
+    /// The key is only for the program it was made for. Looked at before every
+    /// question: the engine may be closed by now, and another program answer.
+    fn right_owner(&self) -> Result<()> {
+        if self.owners.is_empty() {
+            return Ok(());
+        }
+        let uri = address(&self.url)?;
+        let there = listening(uri.port_u16().unwrap_or(80));
+        if there.is_empty() {
+            return Err(self.trouble("could not be reached. Is it open, and is its switch on"));
+        }
+        let ours = |name: &Option<String>| {
+            name.as_ref()
+                .is_some_and(|n| self.owners.iter().any(|o| o.eq_ignore_ascii_case(n)))
+        };
+        if there.iter().all(ours) {
+            Ok(())
+        } else {
+            Err(self.trouble(
+                "was not asked, because another program answers in its place. Nothing was sent",
+            ))
+        }
+    }
+
     /// Asks once, on another thread, so that Stop works at once.
     fn once(
         &self,
         token: Option<String>,
         message: &Value,
-        limit: Duration,
+        limit: Patience,
         stop: Option<&Stop>,
+        on: &mut dyn FnMut(&str),
     ) -> Result<Reply> {
+        self.right_owner()?;
         let (tell, told) = mpsc::channel();
-        let (url, message) = (self.url.clone(), message.clone());
+        let (url, ask) = (self.url.clone(), message.clone());
         let session = self
             .session
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        let (its_token, its_session) = (token.clone(), session.clone());
         std::thread::spawn(move || {
-            let _ = tell.send(post(
+            let reply = post(
                 &url,
-                token.as_deref(),
-                session.as_deref(),
-                &message,
-                limit,
-            ));
+                its_token.as_deref(),
+                its_session.as_deref(),
+                &ask,
+                limit.all,
+                &mut |m| tell.send(Came::Progress(m)).is_ok(),
+            );
+            let _ = tell.send(Came::Reply(reply));
         });
         let started = Instant::now();
-        loop {
+        let mut heard = started;
+        let grace = Duration::from_secs(2);
+        let end = loop {
             match told.recv_timeout(Duration::from_millis(40)) {
-                Ok(reply) => return reply.map_err(|e| self.trouble(&e.message)),
+                Ok(Came::Reply(reply)) => return reply.map_err(|e| self.trouble(&e.message)),
+                Ok(Came::Progress(m)) => {
+                    heard = Instant::now();
+                    on(&crate::mcp::how_far(&m));
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(self.trouble("could not be asked"))
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             if stop.is_some_and(Stop::is_set) {
-                return Err(Error::new(ErrorCode::Stopped, "Stopped."));
+                break Error::new(ErrorCode::Stopped, "Stopped.");
             }
-            if started.elapsed() > limit + Duration::from_secs(2) {
-                return Err(self.trouble(&format!(
+            let quiet = heard.elapsed() > limit.quiet + grace;
+            if quiet || started.elapsed() > limit.all + grace {
+                let waited = if quiet { limit.quiet } else { limit.all };
+                break self.trouble(&format!(
                     "did not answer within {} seconds",
-                    limit.as_secs()
-                )));
+                    waited.as_secs()
+                ));
             }
-        }
+        };
+        self.cancel(token, session, message);
+        Err(end)
+    }
+
+    /// Tells the server that nobody waits for this any more.
+    fn cancel(&self, token: Option<String>, session: Option<String>, message: &Value) {
+        let (Some(id), "tools/call") = (
+            message["id"].as_u64(),
+            message["method"].as_str().unwrap_or(""),
+        ) else {
+            return;
+        };
+        let url = self.url.clone();
+        std::thread::spawn(move || {
+            let _ = post(
+                &url,
+                token.as_deref(),
+                session.as_deref(),
+                &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}}),
+                SHORT,
+                &mut |_| true,
+            );
+        });
     }
 
     /// Asks with the saved token. A token that has run out is renewed once.
-    fn send(&self, message: &Value, limit: Duration, stop: Option<&Stop>) -> Result<Reply> {
+    fn send(
+        &self,
+        message: &Value,
+        limit: Patience,
+        stop: Option<&Stop>,
+        on: &mut dyn FnMut(&str),
+    ) -> Result<Reply> {
         let token = self.token(None)?;
-        let mut reply = self.once(token.clone(), message, limit, stop)?;
+        let mut reply = self.once(token.clone(), message, limit, stop, on)?;
         if reply.status == 401 {
             let Some(old) = token else {
                 return Err(self.sign_in_again());
             };
             let new = self.token(Some(&old))?;
-            reply = self.once(new, message, limit, stop)?;
+            reply = self.once(new, message, limit, stop, on)?;
         }
         match reply.status {
             200..=299 | 404 => Ok(reply),
@@ -349,25 +466,38 @@ impl Online {
         }
     }
 
-    pub fn request(
+    #[cfg(test)]
+    fn request(
         &self,
         method: &str,
         params: Value,
         limit: Duration,
         stop: Option<&Stop>,
     ) -> Result<Value> {
+        self.request_with(method, params, limit.into(), stop, &mut |_| {})
+    }
+
+    pub(crate) fn request_with(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Patience,
+        stop: Option<&Stop>,
+        on: &mut dyn FnMut(&str),
+    ) -> Result<Value> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let params = crate::mcp::with_token(params, id);
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let had_session = self
             .session
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_some();
-        let mut reply = self.send(&message, limit, stop)?;
+        let mut reply = self.send(&message, limit, stop, on)?;
         if reply.status == 404 && had_session {
             // The server forgot us, and did nothing: say hello again.
             self.begin(stop)?;
-            reply = self.send(&message, limit, stop)?;
+            reply = self.send(&message, limit, stop, on)?;
         }
         let answer = reply
             .message
@@ -447,6 +577,46 @@ impl Online {
         }
         Ok(Some(new.key))
     }
+}
+
+/// The programs that listen at a port of this PC, by the name of their file.
+/// `None`: Windows does not say which one it is.
+fn listening(port: u16) -> Vec<Option<String>> {
+    crate::ports::listening()
+        .into_iter()
+        .filter(|l| l.port == port && !l.six)
+        .map(|l| program_of(l.process))
+        .collect()
+}
+
+#[cfg(windows)]
+fn program_of(pid: u32) -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    };
+    let mut name = [0u16; 1024];
+    let mut long = name.len() as u32;
+    // SAFETY: the handle is checked and closed once, and `name` has the room
+    // `long` promises.
+    let ok = unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut long);
+        CloseHandle(process);
+        ok
+    };
+    let name = String::from_utf16_lossy(&name[..long as usize]);
+    (ok != 0).then(|| name.rsplit('\\').next().unwrap_or("").to_string())
+}
+
+#[cfg(not(windows))]
+fn program_of(_: u32) -> Option<String> {
+    None
 }
 
 // ----------------------------------------------------------------- the sign-in
@@ -684,7 +854,7 @@ pub fn connect(
         _ => e,
     };
     let url = check(url)?;
-    let first = post(&url, None, None, &hello(1), SHORT).map_err(named)?;
+    let first = post(&url, None, None, &hello(1), SHORT, &mut |_| true).map_err(named)?;
     match first.status {
         200 if first.message.is_some() => return Ok(None),
         401 => {}

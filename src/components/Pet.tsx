@@ -9,6 +9,7 @@ import {
 } from "react";
 import { type Path, paths, sharp, useRatio, useSharp } from "../lib/brand";
 import {
+  dyed,
   EDGE,
   frames,
   HEIGHT,
@@ -16,6 +17,7 @@ import {
   lookAt,
   type Mood,
   moodOf,
+  type PetCoat,
   type SPECIES,
   WIDTH,
   wants,
@@ -51,13 +53,15 @@ const STRIDE = 2;
 const none: Path[] = [];
 const kept = new Map<string, Path[][]>();
 /** The pictures of a mood, each worked out once. */
-function drawn(kind: keyof typeof SPECIES, mood: Mood, look: Look): Path[][] {
-  const name = [kind, mood, ...look].join();
+function drawn(kind: keyof typeof SPECIES, mood: Mood, look: Look, fur: PetCoat): Path[][] {
+  // Only the cat has other coats.
+  const coat = kind === "cat" ? fur : "ginger";
+  const name = [kind, coat, mood, ...look].join();
   let all = kept.get(name);
   if (!all) {
     // The same picture twice is the same drawing: then nothing is drawn again.
     const known = new Map<string, Path[]>();
-    all = frames(kind, mood, look).map((f) => {
+    all = dyed(frames(kind, mood, look), coat).map((f) => {
       const found = paths(f);
       const key = JSON.stringify(found);
       const same = known.get(key) ?? found;
@@ -83,8 +87,9 @@ export function PetSprite({
   look?: Look;
 }) {
   const unit = useSharp(size);
+  const coat = useApp((s) => s.settings.petCoat);
   const [lx, ly] = look ?? [0, 0];
-  const all = useMemo(() => drawn(kind, mood, [lx, ly]), [kind, mood, lx, ly]);
+  const all = useMemo(() => drawn(kind, mood, [lx, ly], coat), [kind, mood, lx, ly, coat]);
   const [shown, setShown] = useState(all[0]);
   const at = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pet or mood starts at its first picture

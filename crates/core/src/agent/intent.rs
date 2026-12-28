@@ -830,6 +830,13 @@ pub fn of(text: &str, before: bool) -> Kind {
 /// Something new with files of its own is wanted, and a short title for it,
 /// such as "Snake cat". Only for chats without a folder.
 pub fn wants_project(text: &str) -> Option<String> {
+    let (words, from, made) = wish(text)?;
+    Some(title(&words, from, made))
+}
+
+/// The words of a wish for something new, where those about it begin, and which
+/// one says what it is.
+fn wish(text: &str) -> Option<(Vec<String>, usize, usize)> {
     if of(text, false) != Kind::Work {
         return None;
     }
@@ -847,7 +854,7 @@ pub fn wants_project(text: &str) -> Option<String> {
         let clear = made - verb <= 8 && !between.iter().any(|w| among(&other, w));
         clear.then_some((verb + 1, made))
     })?;
-    Some(title(&words, from, made))
+    Some((words, from, made))
 }
 
 /// Words that say nothing about what it is.
@@ -1016,6 +1023,18 @@ pub fn as_title(name: &str) -> String {
 /// A new game or page that a browser shows as it is, so the rules for making
 /// one help. Not a bot, and nothing for which another language was named.
 pub fn makes_page(text: &str) -> bool {
+    page_wish(text).is_some()
+}
+
+/// The words of such a wish, and the one that says what it is.
+pub(crate) fn page_wish(text: &str) -> Option<(Vec<String>, String)> {
+    let (words, _, made) = wish(text)?;
+    let what = words[made].clone();
+    (!names_another(text)).then_some((words, what))
+}
+
+/// It speaks of a language or a tool that a page alone is not made with.
+pub(crate) fn names_another(text: &str) -> bool {
     const OTHER: &[&str] = &[
         "android",
         "api",
@@ -1053,7 +1072,7 @@ pub fn makes_page(text: &str) -> bool {
         "vite",
         "vue",
     ];
-    wants_project(text).is_some() && !words(text).iter().any(|w| among(OTHER, w))
+    words(text).iter().any(|w| among(OTHER, w))
 }
 
 /// "how long", "are u working?": the app knows the answer, so nobody waits for

@@ -2,10 +2,10 @@
  * Connectors (MCP) that can be added from a list. Each one is a service on the
  * internet or a program the user's PC runs; the exact address or command is
  * shown before it is added, and every use of its tools still asks. Checked on 2026-12-22 against npm, PyPI and each
- * one's own instructions: see "Connectors.md" in the vault for sources,
- * licences and why others were left out.
+ * one's own instructions.
  */
 export const GROUPS = [
+  { id: "engines", label: "Game engines" },
   { id: "code", label: "Code" },
   { id: "web", label: "Web and search" },
   { id: "data", label: "Databases" },
@@ -22,7 +22,7 @@ export interface Preset {
   /** The program to start, or an https address. */
   command: string;
   /** What has to be installed first. Nothing for those on the internet. */
-  needs?: "Node.js" | "uv (Python)" | "Docker";
+  needs?: "Node.js" | "uv (Python)" | "Docker" | "Roblox Studio" | "GDevelop";
   /** It reaches the internet. */
   online: boolean;
   /** It asks for a sign-in in the browser. Its access can be taken back there. */
@@ -31,12 +31,92 @@ export interface Preset {
   community?: boolean;
   /** Where the key is made: shown as text, never opened by the window. */
   key?: { name: string; page: string; note: string };
+  /** What the person has to do first, step by step, before it can be added. */
+  setup?: string[];
+  /** Something real can be changed, sent or published: said before adding. */
+  careful?: string;
 }
 
-/** On the internet: an address, not a program. */
+/** An address, not a program to start. */
 export const isOnline = (command: string) => /^https?:\/\//i.test(command.trim());
 
+/** An address of a program that runs on this PC. The core decides; this is only for the words. */
+export const isHere = (command: string) =>
+  /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(command.trim());
+
 export const CATALOG: Preset[] = [
+  // The first three are also in `toolbox.rs`, which connects them by itself.
+  {
+    id: "roblox",
+    name: "Roblox Studio",
+    group: "engines",
+    does: "Builds and tests Roblox games in the Studio that is open on this PC.",
+    command: "%LOCALAPPDATA%\\Roblox\\mcp.bat",
+    needs: "Roblox Studio",
+    online: true,
+    setup: [
+      "Open Roblox Studio and the place you want to work on.",
+      "Open Assistant, click the three dots, then Manage MCP Servers.",
+      'Switch on "Enable Studio as MCP server".',
+    ],
+    careful:
+      "It can change every place you can open in Studio, run code there, save, and upload things to your Roblox account. You answer for what is uploaded. Nobody ever needs your password or a cookie for this.",
+  },
+  {
+    id: "gdevelop",
+    name: "GDevelop",
+    group: "engines",
+    does: "Builds and tests the game that is open in GDevelop.",
+    command: "http://127.0.0.1:52520/mcp",
+    needs: "GDevelop",
+    online: false,
+    key: {
+      name: "GDEVELOP_KEY",
+      page: "Preferences, Ask AI, Set up",
+      note: "Access key in GDevelop",
+    },
+    setup: [
+      "Open GDevelop 5.6.286 or newer, and your project.",
+      "Open File, Preferences, Ask AI.",
+      'Switch on "Let AI agents connect to the editor and edit the opened project".',
+      "Click Set up, choose Other, and copy the access key.",
+    ],
+    careful:
+      "It changes the project that is open in GDevelop. Keep a copy. Writing events and finding assets use your GDevelop account.",
+  },
+  {
+    id: "godot",
+    name: "Godot editor",
+    group: "engines",
+    does: "Works in the Godot editor while it is open: scenes, nodes, scripts, screenshots.",
+    command: "GODOT_AI_DISABLE_TELEMETRY=true uvx --from godot-ai==4.6.7 godot-ai attach",
+    needs: "uv (Python)",
+    online: false,
+    community: true,
+    setup: [
+      "Open your project in Godot 4.7 or newer.",
+      "Open the Asset Store tab and install Godot AI, version 4.6.7.",
+      "Open Project, Project Settings, Plugins, and switch on Godot AI.",
+    ],
+    careful:
+      "It can run the project's code with your rights. The first start downloads it. Its usage statistics are switched off by the command below.",
+  },
+  {
+    id: "gamemaker",
+    name: "GameMaker",
+    group: "engines",
+    does: "Changes a GameMaker project without opening GameMaker.",
+    command: "npx -y @gamemaker/gm-cli@latest resourcetool mcp",
+    needs: "Node.js",
+    online: true,
+    setup: [
+      "Install Node.js 24 or newer.",
+      "Make a copy of your GameMaker project.",
+      "Close the project in GameMaker while the agent works on it.",
+    ],
+    careful:
+      "It may save the project in a newer form that your GameMaker can't open any more. That is what the copy is for.",
+  },
   {
     id: "exa",
     name: "Exa search",
@@ -330,7 +410,7 @@ export const CATALOG: Preset[] = [
     id: "eslint",
     name: "ESLint",
     group: "code",
-    does: "Checks JavaScript and TypeScript with the rules of your project.",
+    does: "Checks JavaScript and TypeScript files. It needs their full paths.",
     command: "npx -y @eslint/mcp@latest",
     needs: "Node.js",
     online: false,
@@ -348,7 +428,7 @@ export const CATALOG: Preset[] = [
     id: "angular",
     name: "Angular",
     group: "code",
-    does: "Angular's own guides, examples and facts about your project. It changes nothing.",
+    does: "Angular's own guides and examples. It changes nothing.",
     command: "npx -y @angular/cli mcp --read-only",
     needs: "Node.js",
     online: true,
@@ -358,7 +438,7 @@ export const CATALOG: Preset[] = [
     name: "Nx",
     group: "code",
     does: "Understands how the projects in an Nx workspace belong together.",
-    command: "npx -y nx-mcp@latest",
+    command: "npx -y nx-mcp@latest .",
     needs: "Node.js",
     online: true,
   },

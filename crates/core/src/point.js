@@ -1,6 +1,6 @@
 // Added by Straycode to pages shown in its preview, never to your files.
 // It does nothing by itself: the app asks it to let you point at something, to
-// pass on a value you changed beside the page, to press the page's own start
+// pass on a value you changed beside the page or what you like in games, to press the page's own start
 // button when you press Play in the app, or to film a drawing for a friend.
 (() => {
   if (window.parent === window) return;
@@ -118,6 +118,21 @@
     dispatchEvent(new CustomEvent("knob", { detail: { id, value } }));
   }
 
+  /** What the person likes in every game. The page hears it as the event "prefs". */
+  function like(said) {
+    const good = {
+      sound: (v) => typeof v === "boolean",
+      calm: (v) => typeof v === "boolean",
+      volume: (v) => typeof v === "number" && v >= 0 && v <= 1,
+      mood: (v) => ["chill", "normal", "insane"].includes(v),
+      keys: (v) => ["arrows", "wasd"].includes(v),
+      name: (v) => typeof v === "string" && v.length <= 40,
+    };
+    const detail = {};
+    for (const [what, fits] of Object.entries(good)) if (fits(said[what])) detail[what] = said[what];
+    dispatchEvent(new CustomEvent("prefs", { detail }));
+  }
+
   let played = false;
   /** Play was pressed in the app: the page's own start button too, once. */
   function play() {
@@ -219,6 +234,7 @@
     if (e.data.straycode === "stop") stop();
     if (e.data.straycode === "knob") turn(e.data.id, e.data.value);
     if (e.data.straycode === "play") play();
+    if (e.data.straycode === "prefs") like(e.data);
     if (e.data.straycode === "clip") clip(e.data.seconds, e.origin);
   });
 })();

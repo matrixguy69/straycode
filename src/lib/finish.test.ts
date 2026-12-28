@@ -73,6 +73,13 @@ test("ideas come out of the text only at its end", () => {
   expect(ideas("Next: a\nNext: b\nNext: c\nNext: d").next).toHaveLength(3);
 });
 
+test("an idea is something for the thing itself", () => {
+  // Written by a real free model: whoever reads it plays inside this app.
+  const said =
+    "Done.\nNext: Open `index.html` in a browser to play it and confirm rocks fall.\nNext: add lives so hitting yourself costs a life.";
+  expect(ideas(said).next).toEqual(["Add lives so hitting yourself costs a life"]);
+});
+
 test("only what was seen is called fine", () => {
   const seen = {
     page: "",

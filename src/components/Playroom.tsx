@@ -1,7 +1,6 @@
-import { ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, SlidersHorizontal } from "lucide-react";
 import {
   type CSSProperties,
-  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -10,9 +9,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Run, Step } from "../lib/api";
+import type { OpenedProject, Run, Step } from "../lib/api";
 import { current } from "../lib/conversation";
 import { versions } from "../lib/finish";
+import { isSound, overText } from "../lib/gameTalk";
+import { isWriting } from "../lib/guard";
 import { nextIdeas } from "../lib/nextIdeas";
 import {
   brokenIn,
@@ -26,24 +27,31 @@ import {
   workedBefore,
   worthShowing,
 } from "../lib/playSteps";
-import { lessMotion } from "../lib/smooth";
-import { STARTERS } from "../lib/starters";
+import { STARTERS, starterOf } from "../lib/starters";
+import { chaptersOf, freshKnobs, inCard, pastOf, roomFor, seenIn, takenBack } from "../lib/story";
 import { changeDraft, focusComposer, taskName } from "../state/actions";
 import { isActive, loadHistory } from "../state/agent";
+import { choices, useModels } from "../state/models";
 import { set, useApp } from "../state/store";
-import { FRAME, useLivePage } from "./LivePreview";
-import { PerchedPet } from "./Pet";
+import { ForeignPage } from "./ForeignPage";
+import { pictureOf, useLivePage } from "./LivePreview";
 import { PromptBox } from "./PromptBox";
 import { Builder, Cheer, Sign } from "./play/Canvas";
-import { Knobs, Table } from "./play/Knobs";
-import { Shelf, shelfHeight } from "./play/Shelf";
-import { Shots } from "./play/Shots";
-import { FullBar, Strip, useFull, useKeyboard } from "./play/Stage";
-import { Talk, TalkLine } from "./play/Talk";
+import { FullBar, useFull, useKeyboard } from "./play/Stage";
+import { useGame } from "./play/useGame";
 import { useKnobs } from "./play/useKnobs";
-import "./play/play.css";
+import { Before } from "./story/Before";
+import { Newest } from "./story/Chapter";
+import { Feed, Ideas } from "./story/Column";
+import { Controls, Fold } from "./story/Controls";
+import { Headline } from "./story/Headline";
+import { HowItCame } from "./story/HowItCame";
+import { Rows } from "./story/Rows";
+import { useAlone } from "./story/useAlone";
+import "./story/story.css";
+import { mayStepAside } from "./settings/usePanelAway";
 import { Thread } from "./Thread";
-import { Button } from "./ui";
+import { Button, Logo, linkStyle } from "./ui";
 
 const noRuns: Run[] = [];
 const noSteps: Step[] = [];
@@ -53,6 +61,9 @@ const noIds: number[] = [];
 const began = Date.now();
 /** Runs whose "it is ready" was seen. */
 const seen = new Set<number>();
+/** The project that was opened last and had its chance to fill the screen. Coming
+ * back from the settings is not opening it. */
+let greeted: OpenedProject | null = null;
 
 function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -83,118 +94,15 @@ const writing = () => {
   );
 };
 
-/** Height of the button under what goes on below. */
-const MORE = 32;
-
-/**
- * The middle of the panel. When not all of it fits, it ends after a whole row,
- * so that no control is cut through, and a button leads on.
- */
-function Scrolls({ children }: { children: ReactNode }) {
-  const room = useRef<HTMLDivElement>(null);
-  const area = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
-  /** How high it may be. Null when all of it fits. */
-  const [high, setHigh] = useState<number | null>(null);
-  const [at, setAt] = useState({ top: true, end: true });
-  const look = useCallback(() => {
-    const el = area.current;
-    if (!el) return;
-    const top = el.scrollTop < 4;
-    const end = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-    setAt((was) => (was.top === top && was.end === end ? was : { top, end }));
-  }, []);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const [all, el] = [room.current, inner.current];
-      if (!all || !el) return;
-      if (el.offsetHeight <= all.clientHeight) return setHigh(null);
-      const most = all.clientHeight - MORE;
-      const from = el.getBoundingClientRect().top;
-      const ends = [...el.querySelectorAll("[data-row], [data-end]")]
-        .map((r) => Math.ceil(r.getBoundingClientRect().bottom - from) + 4)
-        .filter((b) => b <= most);
-      const last = Math.max(0, ...ends);
-      // Something very tall may be cut, or half of the room would stay empty.
-      setHigh(most - last < 72 ? last : most);
-    };
-    measure();
-    const watch = new ResizeObserver(measure);
-    for (const el of [room.current, inner.current]) if (el) watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another height shows another part of it
-  useLayoutEffect(look, [look, high]);
-  const go = () => {
-    const el = area.current;
-    el?.scrollTo({
-      top: at.end ? 0 : el.scrollTop + el.clientHeight,
-      behavior: lessMotion() ? "auto" : "smooth",
-    });
-  };
-  const Icon = at.end ? ChevronUp : ChevronDown;
-  return (
-    <div ref={room} className="-mx-2 flex min-h-0 flex-1 flex-col">
-      <div
-        ref={area}
-        onScroll={look}
-        style={{ maxHeight: high ?? undefined }}
-        className={`min-h-0 overflow-x-hidden overflow-y-auto px-2 [scrollbar-width:none] ${
-          high !== null && !at.top ? "fades" : ""
-        }`}
-        data-above={!at.top}
-        data-below={!at.end}
-      >
-        <div ref={inner} className="pb-2">
-          {children}
-        </div>
-      </div>
-      {high !== null && (
-        <button
-          type="button"
-          onClick={go}
-          className="mx-2 flex h-8 shrink-0 items-center justify-center gap-1 rounded-md text-sm text-muted answers hover:text-text"
-        >
-          <Icon size={16} strokeWidth={1.75} />
-          {at.end ? "Back to the top" : "More"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** What the user could wish for next. A click only fills the box. */
-function Ideas({ all, draft }: { all: string[]; draft: string }) {
-  if (!all.length) return null;
-  return (
-    <ul aria-label="Ideas" className="mt-2 flex flex-wrap gap-2">
-      {all.map((text) => (
-        <li key={text} className="max-w-full">
-          <button
-            type="button"
-            data-tip={text.length > 44 ? text : undefined}
-            onClick={() => {
-              changeDraft(draft, { request: text });
-              focusComposer();
-            }}
-            className="block h-8 max-w-full truncate rounded-md bg-hover px-3 text-muted hover:bg-press hover:text-text active:scale-[0.97]"
-          >
-            {text}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A game or page of the user's, large, with what can be changed beside it. */
+/** A game or page of the user's, large, and beside it the story of how it became that. */
 export function Playroom() {
   const live = useLivePage();
   const { project, task, place, server, pages, page, address, version, again } = live;
   const { reload, frame, pointing, setPointing, tellPage } = live;
   const history = useApp((s) => (s.task === null ? undefined : s.histories[s.task]));
-  const starter = useApp((s) => STARTERS.find((x) => x.id === s.starter));
   const called = useApp((s) => s.project?.name ?? "");
+  // The folder still says what it was made from when the app was closed since.
+  const starter = useApp((s) => STARTERS.find((x) => x.id === s.starter)) ?? starterOf(called);
   const jump = useApp((s) => s.jump !== null);
   const runs = history?.runs ?? noRuns;
   const all = history?.steps ?? noSteps;
@@ -212,32 +120,27 @@ export function Playroom() {
   const left = useRef<HTMLElement>(null);
   const size = useSize(yard);
   const seenSize = useSize(screen);
-  const small = size.w < 860;
+  const { column, rail, roomy, ideas: most } = roomFor(size.w, size.h);
   const low = size.h < 600;
-  const [tab, setTab] = useState<"play" | "change">("change");
-  const alone = small && tab === "play";
+  const [closed, setClosed] = useState(false);
+  const drawer = column === "drawer";
+  const shut = drawer && closed;
 
   // ---------- The page ----------
   const knobs = useKnobs(project, place, version, tellPage, reload);
+  const game = useGame({
+    project,
+    frame,
+    // The pages of a server of its own don't listen.
+    address: server ? null : address,
+    again,
+    tellPage,
+    knobs: knobs.kept,
+  });
   const { has, last } = useKeyboard(frame);
   const { full, enter, leave } = useFull(left);
   const [phone, setPhone] = useState(false);
-  // A game that is opened gets the keyboard at once.
-  const wants = useRef(!active);
-  const starts = useRef(false);
-  const playAgain = useCallback(async () => {
-    await knobs.flush();
-    wants.current = true;
-    starts.current = true;
-    reload();
-  }, [knobs.flush, reload]);
-  const loaded = () => {
-    if ((wants.current && !writing()) || last.current) frame.current?.focus();
-    // One press is enough: the game's own start button is pressed with it.
-    if (starts.current && thing === "game") tellPage({ straycode: "play" });
-    wants.current = false;
-    starts.current = false;
-  };
+  const [pageAway, setPageAway] = useState(false);
 
   // ---------- What was made ----------
   const first = useMemo(() => firstRun(runs, steps), [runs, steps]);
@@ -249,11 +152,16 @@ export function Playroom() {
   const asked = wish?.kind === "user" ? wish.text : task?.request;
   const looked = steps.findLast((s) => s.body.kind === "tool" && s.body.looked)?.body;
   const title = looked?.kind === "tool" ? looked.looked?.title : undefined;
-  const name = title || starter?.title || called || (task ? taskName(task) : "");
+  const given = useApp((s) => s.projects.find((p) => p.id === s.project?.id)?.given);
+  const unnamed = title || starter?.title || called || (task ? taskName(task) : "");
+  const name = given || unnamed;
   const thing =
     starter?.group === "Pages"
       ? "page"
-      : thingOf(asked, name, starter?.group === "Games" ? "game" : "");
+      : starter?.group === "Games" || (!starter && game.tells)
+        ? "game"
+        : // What a starter is does not change with what somebody wishes for in it.
+          thingOf(starter ? "" : asked, unnamed);
   const isFirst = !!run && !!first && finishesFirst(runs, steps, run);
   // Nothing was finished yet: the show belongs to the first version only.
   const unfinished = active && !starter && !runs.some((r) => r.state === "done" && r.id === first);
@@ -268,6 +176,18 @@ export function Playroom() {
   const wentBack = back !== null && shots.now === back;
   const broken = useMemo(() => (active ? null : brokenIn(own, run?.id)), [active, own, run?.id]);
   const running = !!address && (!!page || !!live.running);
+  const chapters = useMemo(
+    () => (task ? chaptersOf(runs, steps, shots.all, task.request) : []),
+    [task, runs, steps, shots.all],
+  );
+  const newest = chapters.at(-1);
+  // Another talk about the same thing may have changed it before this one.
+  const untouched = useApp((s) => s.tasks.every((t) => t.id === s.task));
+  const came = untouched ? starter?.id : undefined;
+  const past = useMemo(
+    () => pastOf(chapters, shots.all, shots.now, untouched ? "How it came" : "As it was before"),
+    [chapters, shots, untouched],
+  );
 
   // ---------- It is ready ----------
   const [, setSeen] = useState(0);
@@ -279,9 +199,63 @@ export function Playroom() {
     (run.ended ?? 0) > began &&
     !seen.has(run.id) &&
     !active;
+
+  // ---------- Playing ----------
+  const aside = useApp(mayStepAside);
+  const played = useAlone({
+    frame,
+    has,
+    thing,
+    told: game.now?.state ?? null,
+    address: server ? null : address,
+    pointing,
+  });
+  const { give } = played;
+  const alone = played.alone && aside && !full && !ready && !pointing && !active;
+  useEffect(() => {
+    document.documentElement.dataset.playing = String(alone);
+    return () => {
+      delete document.documentElement.dataset.playing;
+    };
+  }, [alone]);
+  // A game that is opened gets the keyboard at once. One that never says when it
+  // is played does not: a click into it is all the app would hear of it.
+  const wants = useRef(!active);
+  const starts = useRef(false);
+  const playAgain = useCallback(async () => {
+    await knobs.flush();
+    wants.current = true;
+    starts.current = true;
+    reload();
+  }, [knobs.flush, reload]);
+  const loaded = () => {
+    // Before it begins, or the first round would go by without them.
+    if (!server) game.loaded();
+    const opens = wants.current && !writing() && (starts.current || !!starter || game.tells);
+    if (opens || last.current) give(starts.current);
+    // One press is enough: the game's own start button is pressed with it.
+    if (starts.current && thing === "game" && !isWriting()) tellPage({ straycode: "play" });
+    wants.current = false;
+    starts.current = false;
+  };
+
+  // ---------- Filling the screen by itself ----------
+  const opened = useApp((s) => s.project);
+  const fills = useApp((s) => s.settings.gameFull) && thing === "game";
+  // What it is, is only known with its conversation.
+  const known = id === undefined || !!history;
+  useEffect(() => {
+    if (!opened || !running || !known || greeted === opened) return;
+    greeted = opened;
+    if (!fills || active || ready) return;
+    enter();
+    give();
+  }, [opened, running, known, fills, active, ready, enter, give]);
+
   const play = () => {
     if (run) seen.add(run.id);
     setSeen((n) => n + 1);
+    if (fills) enter();
     void playAgain();
   };
   const playKey = useRef<HTMLButtonElement>(null);
@@ -290,157 +264,170 @@ export function Playroom() {
   }, [ready]);
   const said = own.findLast((s) => s.body.kind === "say")?.body;
 
-  // ---------- The panel ----------
+  // ---------- The column ----------
   const [whole, setWhole] = useState(false);
   if (jump && task && !whole) setWhole(true);
   const [table, setTable] = useState<string | null>(null);
   const edited = knobs.knobs.find((k) => k.id === table);
   const waits = run?.state === "waiting";
-  // What needs an answer must not hide behind the game.
-  useEffect(() => {
-    if (waits) setTab("change");
-  }, [waits]);
   const key = task ? `reply-${task.id}` : "new";
   const points = useApp((s) => s.drafts[key]?.points?.length ?? 0);
+  // What needs an answer must not stay behind a closed door.
   useEffect(() => {
-    if (points) setTab("change");
-  }, [points]);
-  const lacks =
-    !active && !broken && looked?.kind === "tool" && looked.looked
-      ? plainFacts(looked.looked).some((f) => !f.ok)
-      : false;
+    if (waits || points) setClosed(false);
+  }, [waits, points]);
+
+  const models = useModels();
+  // Right after the start nobody knows yet, and nothing is claimed.
+  const noAi = !!models.ollama && !!models.services && !choices(models).some((m) => m.usable);
+  const seenNow = newest ? seenIn(newest.steps) : null;
+  const taken = !!newest && takenBack(newest, shots.all, shots.now);
+  const fresh = useMemo(() => {
+    if (!newest || newest.before === null || active) return [];
+    const ids = freshKnobs(newest.steps, knobs.knobs);
+    // Many at once are no news, they are the controls.
+    return ids.length <= 3 ? inCard(knobs.knobs).filter((k) => ids.includes(k.id)) : [];
+  }, [newest, active, knobs.knobs]);
+  const others = inCard(knobs.knobs).filter((k) => taken || !fresh.includes(k));
+  const sound = knobs.knobs.find(isSound);
+  // A wish comes first, unless there is nobody to wish something from.
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const wished = active || (!!newest && !noAi);
+  // Those of a first version were never seen before.
+  const open = unfolded ?? (!wished || isFirst);
+  const lacks = !active && !broken && seenNow ? plainFacts(seenNow).some((f) => !f.ok) : false;
   const ideas = active
     ? []
-    : task
-      ? [...(lacks ? ["Repair what does not work yet"] : []), ...nextIdeas(run, steps)].slice(0, 3)
-      : (starter?.ideas ?? []);
-  const hasKnobs = knobs.knobs.length > 0;
+    : [
+        ...(lacks ? ["Repair what does not work yet"] : []),
+        ...(task ? nextIdeas(run, steps) : (starter?.ideas ?? [])),
+        // Something made without them can still get them.
+        ...(page && !knobs.knobs.length ? ["Add controls so I can change it myself"] : []),
+      ];
   const hue = knobs.knobs.find((k) => k.kind === "colour")?.value;
-
-  // ---------- The shelf ----------
-  const fresh = !!starter && !task;
-  const [away, setAway] = useState<string | null>(null);
-  const before = useRef<string | null>(null);
-  useEffect(() => {
-    const was = before.current;
-    before.current = fresh ? starter.id : null;
-    if (!was || fresh) return;
-    setAway(was);
-    const timer = setTimeout(() => setAway(null), 240);
-    return () => clearTimeout(timer);
-  }, [fresh, starter]);
+  const high = column === "below" ? rail : size.h;
+  const controls = others.length > 0 && !beginning && (
+    <Controls
+      knobs={others}
+      moods={knobs.moods}
+      mood={knobs.mood}
+      setMood={knobs.setMood}
+      turn={knobs.turn}
+      edit={setTable}
+      resting={active}
+      thing={thing}
+      starter={starter?.id}
+      roomy={roomy}
+      moved={knobs.moved}
+      putBack={knobs.putBack}
+      room={
+        high -
+        (roomy ? 325 : 190 + 32 * most) -
+        // What stands above them.
+        (newest ? 60 : roomy && came ? 216 : 0)
+      }
+    />
+  );
+  const card = `rounded-lg border border-rule bg-box ${roomy ? "p-4" : "p-3"}`;
 
   const nothing = !running && pages !== null && !page && !active;
   const show = !running && active;
-  const petHere = !fresh && !show && !ready && !low;
-  const talk = task && (
-    <Talk
-      task={task}
-      run={run}
-      steps={steps}
-      live={history?.live ?? null}
-      all={done}
-      first={beginning || isFirst}
-      back={back}
-      wentBack={wentBack}
-      thing={thing}
-      more={() => setWhole(true)}
-    />
-  );
-  // While it makes the first version there is nothing to turn yet, and what
-  // needs an answer comes before everything else.
-  const onlyTalk = !!talk && (beginning || waits || (run?.state === "stuck" && !wentBack));
-  // Where the knobs need the room, the finished talk is one line that is always
-  // in sight, and what is going on or was opened stands above them.
-  const tight = low || (knobs.knobs.length > 5 && size.h < 900);
-  const [unfolded, setUnfolded] = useState<number | null>(null);
-  const changed = own.some(
-    ({ body: b }) => b.kind === "tool" && b.state === "done" && !!b.files?.length,
-  );
-  const folds = tight && !!talk && hasKnobs && !onlyTalk && run?.state === "done" && changed;
-  const open = !folds || unfolded === run.id;
-  const heading = beginning
-    ? `Making your ${thing}`
-    : waits
-      ? "One question"
-      : hasKnobs
-        ? "Change it"
-        : page
-          ? "What should change?"
-          : "What will it be?";
-  const box = (
-    <div className={`shrink-0 ${hasKnobs || onlyTalk ? "" : "mb-4"}`}>
-      {(hasKnobs || petHere) && (
-        <p
-          className={`flex items-end pb-2 text-muted ${petHere ? "h-11" : low ? "sr-only" : "h-8"} ${onlyTalk || !hasKnobs || active ? "invisible" : ""}`}
-        >
-          Or say what should change
-        </p>
-      )}
-      {petHere && <PerchedPet size={2} />}
-      <PromptBox
-        slim
-        task={task}
-        run={run}
-        word="Change it"
-        placeholder={
-          !page
-            ? "Say what you want"
-            : thing === "game"
-              ? "Make it harder"
-              : "Make it more colourful"
-        }
-      />
-      <Ideas all={low ? ideas.slice(0, 1) : ideas} draft={key} />
-    </div>
-  );
+  const hint = pageAway
+    ? null
+    : show
+      ? "It appears here as soon as there is something to see"
+      : !running
+        ? null
+        : active
+          ? beginning && first === null && !starter
+            ? // The page of a new one is there before there is anything to play.
+              "The cat is at work"
+            : "The cat is at work. You can play meanwhile"
+          : thing === "game"
+            ? (overText(game.now, game.best) ?? (has ? null : "Click the game to play"))
+            : null;
 
   return (
     <main
       ref={yard}
       data-notices="bottom"
+      data-column={column}
+      data-closed={shut}
+      data-alone={alone}
       aria-label={name}
-      className="yard relative h-full min-w-0 flex-1 overflow-hidden"
-      style={hue ? ({ "--hue": hue } as CSSProperties) : undefined}
+      className={`story relative flex h-full min-w-0 flex-1 overflow-hidden ${column === "below" ? "flex-col" : ""}`}
+      style={{ "--rail": `${rail}px`, ...(hue ? { "--hue": hue } : {}) } as CSSProperties}
+      onPointerDown={(e) => {
+        if (alone && !screen.current?.contains(e.target as Node)) played.leave();
+      }}
     >
-      <div
-        className={`toy absolute flex ${full ? "z-40" : "z-10"} ${small || low ? "gap-4 p-2" : "gap-8 p-4"}`}
-        style={
-          {
-            top: small || low ? 2 : 4,
-            left: small ? 8 : 24,
-            right: small ? 8 : 24,
-            bottom: fresh ? shelfHeight(low) + (low ? 0 : 8) : small || low ? 12 : 24,
-            ...(hue ? { "--hue": hue } : {}),
-          } as CSSProperties
+      <section
+        ref={left}
+        aria-label="It is running here"
+        className={
+          full
+            ? "fixed inset-0 z-50 flex flex-col bg-wing"
+            : "story-left flex min-h-0 min-w-0 flex-1 flex-col"
         }
       >
-        <section
-          ref={left}
-          aria-label="It is running here"
-          className={
-            full
-              ? "toy fixed inset-0 z-50 flex flex-col rounded-none"
-              : `flex min-w-0 flex-1 flex-col ${low ? "gap-1" : "gap-2"}`
-          }
-        >
-          {full && <FullBar name={name} leave={leave} />}
+        {full ? (
+          <FullBar name={name} leave={leave} />
+        ) : (
+          <header className="story-head shrink-0" inert={alone}>
+            <Headline
+              name={name}
+              hint={hint}
+              width={seenSize.w}
+              roomy={roomy}
+              restart={running ? (ready ? play : playAgain) : null}
+              point={!running || server || ready ? null : () => setPointing(!pointing)}
+              pointing={pointing}
+              sound={running && sound?.kind === "switch" ? sound.value : null}
+              setSound={(on) => sound && knobs.turn(sound.id, on)}
+              phone={phone}
+              // A game is played here; a page is also read on a phone.
+              setPhone={running && thing !== "game" ? setPhone : null}
+              full={
+                running
+                  ? () => {
+                      enter();
+                      give();
+                    }
+                  : null
+              }
+              send={
+                running && !server && page && project !== undefined
+                  ? () => set({ sending: { project, task: place, page, name } })
+                  : null
+              }
+              column={drawer ? { open: !closed, toggle: () => setClosed(!closed) } : null}
+            />
+          </header>
+        )}
+        <div className={`min-h-0 flex-1 ${full ? "" : roomy ? "px-6 pb-6" : "px-2 pb-2"}`}>
           <div
             ref={screen}
-            data-keys={has && !full}
-            className={`toy-screen min-h-0 flex-1 ${phone && running ? "grid place-items-center" : ""}`}
+            className={`story-screen size-full ${phone && running ? "grid place-items-center" : ""}`}
           >
             {running && (
-              <iframe
-                key={`${address}-${again}`}
-                ref={frame}
+              <ForeignPage
+                address={address}
+                again={again}
+                reload={reload}
+                frame={frame}
                 title={name || "What you made"}
-                src={address}
+                thing={thing === "thing" ? "page" : thing}
+                picture={pictureOf(steps)}
                 inert={ready}
                 onLoad={loaded}
-                {...FRAME}
+                away={setPageAway}
+                enter={() => {
+                  give(true);
+                  // The click itself did not arrive in the game.
+                  if (thing === "game") tellPage({ straycode: "play" });
+                }}
                 className={`block border-0 bg-white transition-opacity duration-160 ${ready ? "opacity-30 blur-md" : ""} ${
-                  phone ? "h-full max-h-[812px] w-[375px] max-w-full" : "size-full"
+                  phone ? "h-full max-h-[812px] w-[375px] max-w-full rounded-lg" : "size-full"
                 }`}
               />
             )}
@@ -496,154 +483,152 @@ export function Playroom() {
               </div>
             )}
           </div>
-          {!full && (
+        </div>
+      </section>
+      {!shut && (
+        <aside
+          aria-label="Change it"
+          inert={alone}
+          className={`story-rail relative flex min-h-0 shrink-0 flex-col border-rule ${
+            column === "below" ? "border-t" : "border-l"
+          }`}
+        >
+          {whole && task ? (
             <>
-              {small && (
-                <div
-                  role="tablist"
-                  aria-label="What is shown"
-                  className="seg shrink-0"
-                  style={{ "--n": 2, "--at": tab === "play" ? 0 : 1 } as CSSProperties}
-                >
-                  <span className="thumb" />
-                  {(["play", "change"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === t}
-                      onClick={() => {
-                        setTab(t);
-                        if (t === "play") frame.current?.focus();
-                      }}
-                    >
-                      {t === "play" ? "Play" : "Change"}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <Strip
-                name={name}
-                hint={
-                  show
-                    ? "It appears here as soon as there is something to see"
-                    : !running
-                      ? null
-                      : active
-                        ? "The cat is at work. You can play meanwhile"
-                        : has
-                          ? thing === "game"
-                            ? "You're playing"
-                            : null
-                          : thing === "game"
-                            ? "Click the game to play"
-                            : null
-                }
-                running={running}
-                width={seenSize.w}
-                restart={ready ? play : playAgain}
-                point={server || ready ? null : () => setPointing(!pointing)}
-                pointing={pointing}
-                phone={phone}
-                setPhone={setPhone}
-                full={() => {
-                  enter();
-                  frame.current?.focus();
-                }}
-                send={
-                  !server && page && project !== undefined
-                    ? () => set({ sending: { project, task: place, page, name } })
-                    : null
-                }
-              />
-              {id !== undefined && shots.all.length > 1 && (!low || alone) && (
-                <Shots task={id} all={shots.all} now={shots.now} low={low} />
-              )}
+              <div className="shrink-0 p-2">
+                <Button kind="quiet" onClick={() => setWhole(false)}>
+                  <ArrowLeft size={16} strokeWidth={1.75} />
+                  Back
+                </Button>
+              </div>
+              <div className="@container min-h-0 flex-1">
+                <Thread key={task.id} task={task} />
+              </div>
             </>
-          )}
-        </section>
-        {!alone && (
-          <aside
-            aria-label="Change it"
-            className={`@container relative flex min-h-0 shrink-0 flex-col ${
-              size.w >= 1200 ? "w-[368px]" : small ? "w-[300px]" : "w-[320px]"
-            }`}
-          >
-            {whole && task ? (
-              <>
-                <div className="-ml-2 shrink-0">
-                  <Button kind="quiet" onClick={() => setWhole(false)}>
-                    <ArrowLeft size={16} strokeWidth={1.75} />
-                    Back
-                  </Button>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <Thread key={task.id} task={task} />
-                </div>
-              </>
-            ) : (
-              <>
-                <header
-                  className={`flex shrink-0 items-center justify-between gap-2 ${low ? "h-8" : "mb-3 h-10"}`}
-                >
-                  <h2 className={`truncate ${low ? "font-semibold" : "font-pixel text-3xl"}`}>
-                    {heading}
-                  </h2>
-                  {hasKnobs && knobs.moved && !onlyTalk && !active && (
-                    <Button
-                      kind="quiet"
-                      onClick={knobs.putBack}
-                      className="fade-in -mr-2 px-2 font-normal"
+          ) : (
+            <div className="mx-auto flex min-h-0 w-full max-w-[480px] flex-1 flex-col">
+              <Feed roomy={roomy} follow={`${id}-${chapters.length}-${run?.state}-${taken}`}>
+                {!task && roomy && came && <HowItCame starter={came} />}
+                {task && <Before task={task.id} project={project} all={past} starter={came} />}
+                {controls &&
+                  (wished ? (
+                    <Fold
+                      knobs={others}
+                      resting={active}
+                      open={open}
+                      toggle={() => setUnfolded(!open)}
                     >
-                      Back to how it was
-                    </Button>
-                  )}
-                </header>
-                {!hasKnobs && !onlyTalk && box}
-                {/* What comes first changes with it, so it starts at the top again. */}
-                <Scrolls key={tight ? `${open}-${active}` : "all"}>
-                  {/* Below many knobs nobody would see the talk. */}
-                  <div className={`flex gap-4 ${tight ? "flex-col-reverse" : "flex-col"}`}>
-                    {hasKnobs && !onlyTalk && (
-                      <Knobs
-                        knobs={knobs.knobs}
-                        turn={knobs.turn}
-                        edit={setTable}
-                        resting={active}
-                        dense={low || !!talk || size.h < 720}
-                      />
-                    )}
-                    {talk && open && hasKnobs && !onlyTalk && <hr className="border-rule" />}
-                    {open && talk}
+                      {controls}
+                    </Fold>
+                  ) : (
+                    <div
+                      className={
+                        roomy ? "grid grid-cols-[24px_minmax(0,1fr)] gap-3" : "grid grid-cols-1"
+                      }
+                    >
+                      {roomy && (
+                        <span className="mt-px">
+                          <Logo />
+                        </span>
+                      )}
+                      <div className="grid min-w-0 grid-cols-1 gap-3">
+                        <p className="text-pretty">
+                          {thing === "game"
+                            ? "It's yours. Turn something, it changes while you look."
+                            : "It's yours. Change something, and you see it at once."}
+                        </p>
+                        <div className={card}>{controls}</div>
+                      </div>
+                    </div>
+                  ))}
+                {!controls && !newest && (
+                  <p className="text-pretty text-muted">
+                    {page
+                      ? "Say what should change. The cat does it, and you see it here."
+                      : "Say what you want, and it appears here."}
+                  </p>
+                )}
+                {task && newest && (
+                  // Without an AI, and in a first version, the controls come first.
+                  <div data-newest={noAi || isFirst ? undefined : ""}>
+                    <Newest
+                      key={newest.run?.id ?? 0}
+                      task={task}
+                      chapter={newest}
+                      live={history?.live ?? null}
+                      doing={done}
+                      first={active ? beginning : isFirst}
+                      seen={seenNow}
+                      taken={taken}
+                      back={back}
+                      wentBack={wentBack}
+                      fresh={fresh}
+                      turn={knobs.turn}
+                      edit={setTable}
+                      starter={starter?.id}
+                      thing={thing}
+                      roomy={roomy}
+                      whole={() => setWhole(true)}
+                    />
                   </div>
-                </Scrolls>
-                {folds && (
-                  <TalkLine
-                    task={task}
-                    run={run}
-                    steps={steps}
-                    first={isFirst}
-                    thing={thing}
-                    open={open}
-                    toggle={() => setUnfolded(open ? null : run.id)}
-                  />
                 )}
-                {(hasKnobs || onlyTalk) && box}
-                {edited?.kind === "list" && !active && (
-                  <Table
-                    key={edited.id}
-                    knob={edited}
-                    turn={knobs.turn}
-                    close={() => setTable(null)}
-                  />
-                )}
-              </>
-            )}
-          </aside>
-        )}
-      </div>
-      {starter && fresh && <Shelf current={starter.id} width={size.w} low={low} away={false} />}
-      {!fresh && away && <Shelf current={away} width={size.w} low={low} away />}
+              </Feed>
+              <div className={`shrink-0 ${roomy ? "p-6 pt-2" : "px-4 pt-1 pb-4"}`}>
+                <Ideas
+                  all={ideas.slice(0, roomy ? most : noAi ? 0 : task ? 1 : most)}
+                  label={
+                    noAi ? (
+                      <>
+                        <button
+                          type="button"
+                          className={linkStyle}
+                          onClick={() => set({ wayIn: true })}
+                        >
+                          Connect an AI
+                        </button>{" "}
+                        for bigger changes
+                      </>
+                    ) : roomy && ideas.length ? (
+                      task ? (
+                        "You could ask next"
+                      ) : (
+                        "Or let the cat build something in"
+                      )
+                    ) : null
+                  }
+                  pick={(text) => {
+                    changeDraft(key, { request: text });
+                    focusComposer();
+                  }}
+                />
+                <PromptBox
+                  slim
+                  line
+                  task={task}
+                  run={run}
+                  word="Change it"
+                  placeholder={
+                    !page ? "Say what you want" : task ? "What next?" : "What should change?"
+                  }
+                />
+              </div>
+            </div>
+          )}
+          {edited?.kind === "list" && !active && (
+            <Rows key={edited.id} knob={edited} turn={knobs.turn} close={() => setTable(null)} />
+          )}
+        </aside>
+      )}
+      {/* A click beside the game, anywhere, does the same. */}
+      <button
+        type="button"
+        inert={!alone}
+        onClick={played.leave}
+        className="story-rest absolute top-2 right-3 flex h-8 items-center gap-2 rounded-md bg-fill px-3 text-sm font-semibold hover:bg-fill-hover active:scale-95"
+      >
+        <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden />
+        Change the game
+      </button>
     </main>
   );
 }

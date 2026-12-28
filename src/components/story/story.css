@@ -1,0 +1,415 @@
+/*
+ * The playroom, see "Drawings 0.4/playroom/b.html": the game large, and beside
+ * it the story of how it became what it is. One ground, no frames in frames.
+ * --hue is the colour somebody chose for the game.
+ */
+.story {
+  --hue: #63c176;
+  background: light-dark(var(--wing), color-mix(in oklab, var(--wing) 88%, #000));
+}
+
+/* ---------- Where things stand ---------- */
+
+.story-left,
+.story-rail,
+.story-head,
+.story-rest {
+  transition:
+    transform 220ms var(--ease-glide),
+    opacity 160ms;
+}
+.story-rail {
+  background: var(--stage);
+}
+.story[data-column="below"] .story-rail {
+  height: var(--rail);
+}
+.story:not([data-column="below"]) .story-rail {
+  width: var(--rail);
+}
+/* The game keeps its size and only glides to the middle: a game whose place
+   changes under it while somebody plays may lose what it has drawn. */
+.story[data-alone="true"] {
+  .story-left {
+    transform: translateX(calc(var(--rail) / 2));
+  }
+  .story-rail {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  .story-head {
+    opacity: 0;
+  }
+}
+.story[data-alone="true"][data-column="below"] {
+  .story-left {
+    transform: translateY(calc(var(--rail) / 2));
+  }
+  .story-rail {
+    transform: translateY(100%);
+  }
+}
+.story[data-alone="true"][data-closed="true"] .story-left {
+  transform: none;
+}
+.story-rest {
+  opacity: 0;
+  pointer-events: none;
+}
+.story[data-alone="true"] .story-rest {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The bar of the window steps back too, until the mouse is there. */
+:root[data-playing="true"] header[data-tauri-drag-region] {
+  opacity: 0.45;
+  &:hover,
+  &:focus-within {
+    opacity: 1;
+  }
+}
+
+.story-screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+}
+/* A frame has no keyboard ring of its own that could be seen. Whoever came with
+   the mouse knows where they are, and a game needs no second edge. */
+.story-screen:has(iframe:focus-visible) {
+  outline: 2px solid var(--hue);
+  outline-offset: 2px;
+}
+
+/* ---------- Controls ---------- */
+
+/* A number as squares that fill up. The real slider lies over them, unseen, and
+   reaches out so far that a press on a square means that square. */
+.blocks {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 24px;
+  border-radius: 4px;
+}
+.blocks > i {
+  flex: 1;
+  overflow: hidden;
+  background: var(--fill-hover);
+  &:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  &:nth-last-child(2) {
+    border-radius: 0 4px 4px 0;
+  }
+  &:first-child:nth-last-child(2) {
+    border-radius: 4px;
+  }
+  &[data-on="true"] {
+    background: var(--hue);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+}
+.blocks > i > b {
+  display: block;
+  height: 100%;
+  background: var(--hue);
+  transform: translateX(calc(-100% + var(--p) * 100%));
+}
+.blocks:hover > i:not([data-on="true"]) {
+  background: var(--edge);
+}
+.blocks:active > i[data-on="true"] {
+  background: color-mix(in srgb, var(--hue) 88%, var(--text));
+}
+.blocks:has(input:focus-visible) {
+  outline: 2px solid var(--track);
+  outline-offset: 2px;
+}
+.blocks input {
+  --thumb: 8px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+}
+.blocks[data-kind="one"] input {
+  --thumb: calc(100% / var(--n));
+}
+.blocks[data-kind="zero"] input {
+  --thumb: calc(100% / (var(--n) + 1));
+  left: calc(-70% / var(--n));
+  width: calc(100% + 100% / var(--n));
+}
+.blocks input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: 24px;
+}
+
+/* A few choices in one bar: one pill slides between them. */
+.seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--wing);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.seg button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--muted);
+  &:hover {
+    background: var(--wash);
+    color: var(--text);
+  }
+  &:active {
+    background: var(--press);
+  }
+  &[aria-pressed="true"] {
+    background: transparent;
+    color: var(--text);
+  }
+}
+.seg .thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--n));
+  border-radius: 4px;
+  background: var(--fill-hover);
+  transform: translateX(calc(var(--at) * 100%));
+  transition: transform 160ms var(--ease-glide);
+}
+/* Many choices: every one is its own button. */
+.seg.many {
+  gap: 8px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.seg.many button {
+  border-radius: 8px;
+  background: var(--fill);
+  &:hover {
+    background: var(--fill-hover);
+  }
+  &[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--text);
+  }
+}
+
+/* A choice as a picture. */
+.picks {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 8px;
+}
+.pick {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  &:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+    transform: translateY(-2px);
+  }
+  &:active {
+    transform: scale(0.985);
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    pointer-events: none;
+  }
+  &[aria-pressed="true"] {
+    color: var(--text);
+  }
+  &[aria-pressed="true"]::after {
+    box-shadow: inset 0 0 0 2px var(--text);
+  }
+}
+.pick .frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  overflow: hidden;
+}
+.picks[data-roomy="true"] .frame {
+  height: 64px;
+}
+.pick canvas {
+  flex: none;
+  min-width: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.pick .name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+}
+.picks[data-roomy="true"] .name {
+  height: 32px;
+}
+.pick svg {
+  flex: none;
+  visibility: hidden;
+}
+.pick[aria-pressed="true"] svg {
+  visibility: visible;
+}
+
+.inks {
+  display: flex;
+  gap: 8px;
+}
+.inks > * {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px var(--line);
+  &:hover {
+    transform: scaleY(1.15);
+  }
+  &:active {
+    transform: scale(0.95);
+  }
+  &:focus-visible,
+  &:focus-within {
+    outline: 2px solid var(--track);
+    outline-offset: 5px;
+  }
+  &[aria-pressed="true"],
+  &[data-on="true"] {
+    box-shadow:
+      0 0 0 2px var(--box),
+      0 0 0 4px var(--text);
+  }
+}
+
+.flip {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--fill-hover);
+  &:hover {
+    background: var(--edge);
+  }
+  &[aria-checked="true"] {
+    background: var(--hue);
+  }
+  &[aria-checked="true"]:hover {
+    background: color-mix(in srgb, var(--hue) 82%, var(--text));
+  }
+  &:focus-visible {
+    outline-offset: 2px;
+  }
+  & span {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--text);
+    transition: transform 160ms var(--ease-glide);
+  }
+  /* Dark on every colour somebody may choose, as the colours are light ones. */
+  &[aria-checked="true"] span {
+    background: #14141c;
+    box-shadow: 0 0 0 1px #ffffff40;
+    transform: translateX(20px);
+  }
+  &:active span {
+    scale: 0.92;
+  }
+}
+
+.slot {
+  border-radius: 8px;
+  background: var(--stage);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  user-select: text;
+  &:hover {
+    box-shadow: inset 0 0 0 1px var(--muted);
+  }
+  &:focus-visible {
+    outline: 0;
+    box-shadow: inset 0 0 0 2px var(--track);
+  }
+}
+
+/* ---------- What goes on ---------- */
+
+/* What is going on now, as a square that beats. */
+.beat {
+  width: 8px;
+  height: 8px;
+  background: var(--lamp);
+  animation: beat 1s steps(1) infinite;
+}
+@keyframes beat {
+  50% {
+    opacity: 0.3;
+  }
+}
+.rise {
+  animation: rise 220ms var(--ease-glide) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* More of it lies above or below: it fades out instead of being cut. */
+.fades {
+  --above: 0px;
+  --below: 0px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--above),
+    #000 calc(100% - var(--below)),
+    transparent
+  );
+  &[data-above="true"] {
+    --above: 24px;
+  }
+  &[data-below="true"] {
+    --below: 24px;
+  }
+}

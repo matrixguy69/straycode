@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { Task } from "../lib/api";
-import { STARTERS, type Starter } from "../lib/starters";
+import { FOR_CODERS, STARTERS, type Starter } from "../lib/starters";
+import { shownName } from "../lib/things";
 import { agoText, greeting } from "../lib/time";
 import {
   changeDraft,
@@ -25,10 +26,11 @@ import { autoPlaces } from "../state/models";
 import { set, useApp } from "../state/store";
 import { unfinished } from "../state/taskGroups";
 import { PerchedPet } from "./Pet";
-import { MadeCard, useMade } from "./Places";
+import { MadeCard } from "./Places";
 import { Poster } from "./Poster";
 import { PromptBox } from "./PromptBox";
 import { StatusDot, useStanding } from "./standing";
+import { useMade } from "./things/useThings";
 import { Button, linkStyle } from "./ui";
 
 /** What anybody can ask, without a folder. */
@@ -202,7 +204,7 @@ function Lately() {
               <MadeCard made={m} />
             </li>
           ))}
-          {STARTERS.slice(0, Math.max(0, 4 - made.length)).map((s) => (
+          {FOR_CODERS.slice(0, Math.max(0, 4 - made.length)).map((s) => (
             <li key={s.id}>
               <Small starter={s} />
             </li>
@@ -218,7 +220,7 @@ function Lately() {
         onMore={() => set({ view: "starters" })}
       />
       <ul className={grid}>
-        {STARTERS.slice(0, 4).map((s) => (
+        {FOR_CODERS.slice(0, 4).map((s) => (
           <li key={s.id}>
             <Small starter={s} />
           </li>
@@ -250,6 +252,7 @@ export function Home() {
   const ideas = useApp((s) => s.settings.starters);
   const first = useApp((s) => s.projects.length === 0);
   const chats = !!project?.chats;
+  const called = useApp((s) => shownName(s.projects, project));
   // Just made from a starter: what could be different about it?
   const starter = useApp((s) => STARTERS.find((x) => x.id === s.starter));
   return (
@@ -260,7 +263,7 @@ export function Home() {
             ? `${hello}${hello.endsWith("?") ? "" : "."} What's up?`
             : starter
               ? "Play it. Then change it."
-              : `What should we do in ${project?.name}?`}
+              : `What should we do in ${called}?`}
         </h1>
         <div className="@max-[520px]:hidden">
           <PerchedPet roam={0.25} size={4} />

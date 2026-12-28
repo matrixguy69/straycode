@@ -7,7 +7,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { launch } from "./driver.mjs";
+import { clear, launch } from "./driver.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "patchbay-measure-"));
@@ -345,6 +345,6 @@ try {
   if (app) await close(app).catch(() => {});
   server?.closeAllConnections();
   server?.close();
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 process.exit(0);

@@ -418,7 +418,164 @@ const week = () => {
   ]);
 };
 
+const sheet = () => [
+  ...blocks([
+    [-OUT, -OUT, W + 2 * OUT, H + 2 * OUT, p.sea],
+    ...row(-OUT, W + OUT, 8, (x) => row(-OUT + 4, H + OUT, 8, (y) => [[x, y, 1, 1, p.sea2]])),
+    // The marks so far, and how good each was.
+    [12, 6, 34, OUT, p.card],
+    [11, 7, 36, OUT, p.card],
+    [15, 10, 20, 3, p.heading],
+    ...[18, 25, 32, 39].flatMap((y, i): Block[] => [
+      [15, y, 12, 2, p.line],
+      [30, y - 1, 13, 4, p.cardLow],
+      [30, y - 1, [9, 11, 7, 12][i] ?? 0, 4, i === 2 ? p.lamp : p.leaf],
+    ]),
+    // What it takes in the last one.
+    [51, 9, 22, 24, p.lamp],
+    [50, 10, 24, 22, p.lamp],
+    [51, 33, 22, 1, p.lampLow],
+  ]),
+  // A top grade.
+  ...blocks(
+    inked(["..##..", ".####.", "##..##", "##..##", "######", "##..##", "##..##"], {
+      "#": p.ink,
+    }).map((d) => [56 + d.x * 2, 14 + d.y * 2, 2, 2, d.colour]),
+  ),
+];
+
+const cards = () => [
+  ...blocks([
+    [-OUT, -OUT, W + 2 * OUT, H + 2 * OUT, p.desk],
+    ...row(-OUT, W + OUT, 8, (x) => row(-OUT + 4, H + OUT, 8, (y) => [[x, y, 1, 1, p.desk2]])),
+    // The pile behind, and the card on top.
+    [24, 6, 40, 26, p.skyLow],
+    [20, 9, 40, 26, p.sky],
+    [16, 12, 40, 27, p.card],
+    [15, 13, 42, 25, p.card],
+    [16, 39, 40, 1, p.cardLow],
+    [22, 19, 28, 3, p.heading],
+    [22, 26, 22, 2, p.line],
+    [22, 31, 25, 2, p.line],
+    // Not yet, and known.
+    [62, 24, 10, 10, p.apple],
+    [65, 28, 4, 2, p.white],
+    [62, 37, 10, 9, p.leaf],
+    [64, 41, 2, 2, p.white],
+    [65, 42, 2, 2, p.white],
+    [66, 41, 2, 2, p.white],
+    [67, 40, 2, 2, p.white],
+    [68, 39, 2, 2, p.white],
+  ]),
+  ...paths(inked(CAT, INK, 9, 31)),
+];
+
+const overlay = () => [
+  ...blocks([
+    // The game behind it all.
+    [-OUT, -OUT, W + 2 * OUT, H + 2 * OUT, p.night],
+    ...row(-OUT, W + OUT, 12, (x) => [
+      [x, 27 + (Math.abs(x) % 8), 12, 80, p.dusk2],
+      [x + 5, 8 + (Math.abs(x) % 11), 1, 1, p.star],
+    ]),
+    // The goal, on its way.
+    [23, 7, 48, 7, p.ink],
+    [25, 9, 44, 3, p.quiet],
+    [25, 9, 28, 3, p.violet],
+    // On air.
+    [8, 7, 11, 7, p.apple],
+    [10, 9, 3, 3, p.white],
+    // The frame of the camera, and who is in it.
+    [8, 23, 30, 23, p.violet],
+    [10, 25, 26, 19, p.wall],
+  ]),
+  ...paths(inked(CAT, COATS.scout, 15, 28)),
+];
+
+/** A window with a bar on top, for what people who code start from. */
+const pane = (inside: Block[]) =>
+  blocks([
+    [-OUT, -OUT, W + 2 * OUT, H + 2 * OUT, p.dusk],
+    ...row(-OUT, W + OUT, 9, (x) => row(-OUT + 4, H + OUT, 9, (y) => [[x, y, 1, 1, p.dusk2]])),
+    [11, 8, 58, 34, p.ink],
+    [11, 8, 58, 6, p.quiet],
+    [14, 10, 2, 2, p.apple],
+    [18, 10, 2, 2, p.lamp],
+    [22, 10, 2, 2, p.leaf],
+    ...inside,
+  ]);
+
+const site = () =>
+  pane([
+    [13, 16, 20, 2, p.violet],
+    [16, 20, 13, 2, p.sky],
+    [16, 24, 16, 2, p.quietLight],
+    [16, 28, 9, 2, p.leaf],
+    [13, 32, 12, 2, p.violet],
+    // What it makes, beside it.
+    [38, 16, 29, 24, p.sea],
+    [42, 19, 21, 3, p.white],
+    [45, 25, 15, 7, p.sky],
+    [48, 35, 9, 3, p.lamp],
+  ]);
+
+const routes = () =>
+  pane(
+    [p.leaf, p.sky, p.lamp, p.apple].flatMap((colour, i): Block[] => [
+      [14, 17 + i * 6, 11, 4, colour],
+      [28, 18 + i * 6, [22, 15, 26, 18][i] ?? 15, 2, p.quietLight],
+      [60, 18 + i * 6, 5, 2, p.white],
+    ]),
+  );
+
+const terminal = () =>
+  pane([
+    [14, 17, 2, 2, p.leaf],
+    [16, 19, 2, 2, p.leaf],
+    [14, 21, 2, 2, p.leaf],
+    [21, 19, 19, 2, p.white],
+    [21, 26, 34, 3, p.sky],
+    [21, 31, 21, 3, p.violet],
+    [21, 36, 11, 3, p.lamp],
+    [14, 27, 4, 1, p.quietLight],
+    [14, 32, 4, 1, p.quietLight],
+    [14, 37, 4, 1, p.quietLight],
+  ]);
+
+const extension = () =>
+  pane([
+    [28, 10, 34, 2, p.dusk],
+    [64, 10, 2, 2, p.lamp],
+    [14, 18, 22, 2, p.quiet],
+    [14, 23, 17, 2, p.quiet],
+    [14, 28, 20, 2, p.quiet],
+    [14, 33, 13, 2, p.quiet],
+    // Its small window.
+    [41, 14, 26, 24, p.card],
+    [44, 17, 15, 2, p.heading],
+    [44, 22, 20, 4, p.line],
+    [44, 30, 12, 4, p.talk],
+  ]);
+
+const folio = () =>
+  pane([
+    [14, 17, 24, 3, p.white],
+    [14, 22, 16, 2, p.quietLight],
+    [14, 27, 16, 12, p.banner],
+    [32, 27, 16, 12, p.sky],
+    [50, 27, 16, 12, p.leaf],
+    [57, 16, 8, 8, p.lamp],
+  ]);
+
 const art: Record<string, () => Path[]> = {
+  "react-site": site,
+  "small-api": routes,
+  "command-tool": terminal,
+  "browser-extension": extension,
+  portfolio: folio,
+  "grade-calculator": sheet,
+  flashcards: cards,
+  "stream-overlay": overlay,
   "rooftop-cat": roofs,
   "night-drive": drive,
   "taco-shop": shop,

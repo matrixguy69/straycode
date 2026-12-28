@@ -1,0 +1,248 @@
+/* "Colour" is a knob: cards.js sets it. */
+:root {
+  --ground: #12121b;
+  --card: #1f1f2d;
+  --edge: #44445e;
+  --text: #f0eeeb;
+  --soft: #b5b0c0;
+  --colour: #79aef5;
+  scrollbar-color: #7a7a92 transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 18px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+#scene {
+  height: clamp(130px, 25vh, 260px);
+  overflow: hidden;
+  background: #0b0b18;
+  border-bottom: 5px solid var(--colour);
+}
+
+#screen {
+  display: block;
+  image-rendering: pixelated;
+}
+
+main {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 18px 16px 32px;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-bottom: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+
+#count {
+  margin: 0;
+  color: var(--soft);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* The card itself is one large button. */
+#flip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: clamp(200px, 34vh, 320px);
+  padding: 18px 22px 14px;
+  background: var(--card);
+  text-align: center;
+  box-shadow: inset 0 6px 0 var(--edge), 0 6px 0 #0a0a10;
+}
+
+#flip:hover {
+  background: #272738;
+}
+
+#flip:active {
+  transform: translateY(3px);
+  box-shadow: inset 0 6px 0 var(--edge), 0 3px 0 #0a0a10;
+}
+
+#flip.turned {
+  box-shadow: inset 0 6px 0 var(--colour), 0 6px 0 #0a0a10;
+}
+
+#side,
+.hint {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+#text {
+  margin: auto 0;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+#text.long {
+  font-size: 22px;
+}
+
+#judge {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+#judge button,
+#restart,
+#use {
+  min-height: 52px;
+  padding: 0 24px;
+  font-weight: 700;
+}
+
+#again {
+  background: #4a3440;
+  box-shadow: 0 5px 0 #2e1f28;
+}
+
+#got,
+#restart,
+#use {
+  background: var(--colour);
+  color: #101626;
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--colour) 60%, #000000);
+}
+
+#judge button:hover:enabled,
+#restart:hover,
+#use:hover:enabled {
+  filter: brightness(1.12);
+}
+
+#judge button:active:enabled,
+#restart:active,
+#use:active:enabled {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+/* Until the card is turned there is nothing to judge. */
+#judge.waiting {
+  opacity: 0.35;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+kbd {
+  margin-left: 8px;
+  padding: 0 7px;
+  border: 1px solid currentcolor;
+  font: 600 13px/1.5 "Segoe UI", sans-serif;
+  opacity: 0.7;
+}
+
+#done {
+  padding: 28px 20px;
+  background: var(--card);
+  text-align: center;
+  box-shadow: inset 0 6px 0 var(--colour);
+}
+
+#done h2 {
+  margin: 0 0 6px;
+}
+
+#done p {
+  margin: 0 0 18px;
+  color: var(--soft);
+}
+
+label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  background: var(--card);
+  color: inherit;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+  resize: vertical;
+}
+
+#found {
+  margin: 8px 0 12px;
+  color: var(--soft);
+}
+
+#use:disabled {
+  opacity: 0.4;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.quiet {
+  min-height: 40px;
+  padding: 0 14px;
+  background: none;
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.quiet:hover {
+  color: var(--text);
+}
+
+.quiet:active {
+  background: #282838;
+}

@@ -460,7 +460,7 @@ fn real_sign_ins_are_understood() {
         "https://mcp.wix.com/mcp",
         "https://asset-management.mcp.cloudinary.com/mcp",
     ] {
-        let door = post(url, None, None, &hello(1), SHORT)
+        let door = post(url, None, None, &hello(1), SHORT, &mut |_| true)
             .and_then(|r| find_door(url, &r.challenge))
             .map(|d| (d.register.is_some(), d.scope.map(|s| s.len())));
         println!("{url} {door:?}");
@@ -507,7 +507,7 @@ fn every_connector_in_the_list_opens_its_door() {
 }
 
 fn door_of(url: &str) -> String {
-    let first = match post(url, None, None, &hello(1), SHORT) {
+    let first = match post(url, None, None, &hello(1), SHORT, &mut |_| true) {
         Ok(first) => first,
         Err(e) => return format!("PROBLEM not reached: {}", e.message),
     };
@@ -531,4 +531,121 @@ fn door_of(url: &str) -> String {
         Ok(door) => format!("sign-in found at {}", door.issuer),
         Err(e) => format!("PROBLEM no sign-in found: {}", e.message),
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_key_goes_only_to_the_program_it_was_made_for() {
+    let s = service(Ways::default());
+    let t = tempfile::tempdir().unwrap();
+    let keys = Keys::new(t.path().join("keys"));
+    let secret = Secret {
+        key: "token-number-1".into(),
+        headers: Vec::new(),
+    };
+    keys.save("connector-1", &s.url, &secret).unwrap();
+    let start = |owners: &[&str]| {
+        let owners = owners.iter().map(|o| o.to_string()).collect();
+        let keys = Some((keys.clone(), "connector-1".into()));
+        Online::start_at("GDevelop", &s.url, keys, owners)
+    };
+    // Somebody else sits at the engine's port: not even a greeting goes there.
+    let e = start(&["GDevelop 5.exe"]).err().unwrap();
+    assert!(e.message.contains("another program answers"), "{e:?}");
+    assert!(s.seen.lock().unwrap().all.is_empty());
+    // This test program is the right one here.
+    let me = std::env::current_exe().unwrap();
+    let me = me.file_name().unwrap().to_string_lossy().to_string();
+    let o = start(&["GDevelop 5.exe", &me.to_uppercase()]).unwrap();
+    assert!(use_tool(&o).is_ok());
+    // Nobody there at all.
+    let free = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let url = format!("http://127.0.0.1:{free}/mcp");
+    let e = Online::start_at("GDevelop", &url, None, vec![me])
+        .err()
+        .unwrap();
+    assert!(e.message.contains("Is it open"), "{e:?}");
+}
+
+/// Answers a tool call with signs of life, `times` of them, and then the end.
+#[cfg(windows)]
+fn lively(times: usize) -> Online {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://127.0.0.1:{}/mcp",
+        listener.local_addr().unwrap().port()
+    );
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(&stream);
+                let mut long = 0;
+                loop {
+                    let mut line = String::new();
+                    if lines.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    let line = line.to_ascii_lowercase();
+                    if let Some(n) = line.strip_prefix("content-length: ") {
+                        long = n.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; long];
+                lines.read_exact(&mut body).unwrap();
+                let m: Value = serde_json::from_slice(&body).unwrap();
+                let mut out = &stream;
+                let _ = write!(out, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                if m["method"] == "tools/call" {
+                    let token = &m["params"]["_meta"]["progressToken"];
+                    for n in 0..times {
+                        let sign = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": token, "progress": n, "total": times}});
+                        if write!(out, "data: {sign}\n\n").is_err() {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+                let _ = write!(
+                    out,
+                    "data: {}\n\n",
+                    json!({"jsonrpc": "2.0", "id": m["id"], "result": {}})
+                );
+            });
+        }
+    });
+    Online::start("Engine", &url, None).unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn signs_of_life_are_heard_and_do_not_go_on_for_ever() {
+    let patience = |all: u64| Patience {
+        quiet: Duration::from_secs(5),
+        all: Duration::from_millis(all),
+    };
+    let ask = |o: &Online, all: u64, stop: &Stop, heard: &mut Vec<String>| {
+        o.request_with(
+            "tools/call",
+            json!({ "name": "test", "arguments": {} }),
+            patience(all),
+            Some(stop),
+            &mut |s| heard.push(s.into()),
+        )
+    };
+    let mut heard = Vec::new();
+    let few = lively(4);
+    ask(&few, 20_000, &Stop::default(), &mut heard).unwrap();
+    assert_eq!(heard, ["0 %", "25 %", "50 %", "75 %"]);
+    let endless = lively(100_000);
+    let began = Instant::now();
+    assert!(ask(&endless, 500, &Stop::default(), &mut heard).is_err());
+    assert!(began.elapsed() < Duration::from_secs(8));
+    let stop = Stop::default();
+    stop.stop();
+    let e = ask(&endless, 60_000, &stop, &mut heard).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Stopped);
 }

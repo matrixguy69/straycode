@@ -138,6 +138,8 @@ export interface State {
   connecting: string | null;
   /** Something was wished for and there is no model yet: the one question, once. */
   wayIn: boolean;
+  /** A run ended because a free amount or a plan was used up: the window with the ways on. */
+  limit: { task: number; kind: "used_up" | "plan_limit"; services: string[] } | null;
   /** The page that is about to be shown to a friend. */
   sending: { project: number; task: number | null; page: string; name: string } | null;
   overview: Overview | null;
@@ -174,6 +176,11 @@ export interface State {
   dialog: DialogRequest | null;
   notices: Notice[];
   cursor: { line: number; column: number } | null;
+  /**
+   * Grows when the best scores were cleared. Open previews ended with that, so
+   * their address has to be asked for again.
+   */
+  cleared: number;
 }
 
 export const useApp = create<State>()(() => ({
@@ -200,6 +207,7 @@ export const useApp = create<State>()(() => ({
   running: [],
   queued: {},
   wayIn: false,
+  limit: null,
   sending: null,
   review: null,
   committing: false,
@@ -232,6 +240,7 @@ export const useApp = create<State>()(() => ({
   dialog: null,
   notices: [],
   cursor: null,
+  cleared: 0,
 }));
 
 export const get = useApp.getState;

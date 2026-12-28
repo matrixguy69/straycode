@@ -4,6 +4,8 @@ import type { ToolBody } from "../../lib/api";
 import { partOf } from "../../lib/playSteps";
 import { answerStep } from "../../state/agent";
 import { Diff } from "../Diff";
+import { ASKS_KEY, KeyCard } from "../KeyCard";
+import { ProgramCard, showsCard } from "../ProgramCard";
 import { Button } from "../ui";
 
 /** What is behind a sentence, word for word. */
@@ -92,16 +94,50 @@ export function wordsFor(b: ToolBody): { ask: string; exact: string | null; outs
   return { ask: "May the cat read this?", exact: String(args(b).path ?? b.title), outside: true };
 }
 
-/** A question for permission, for somebody who has never seen a command. */
-export function PlainQuestion({
-  task,
-  step,
-  body,
-}: {
+/** Exactly what the two wider answers to a command would cover, before they are given. */
+export function Wider({ question }: { question: NonNullable<ToolBody["question"]> }) {
+  const { alike, together = [] } = question;
+  const part = (title: string, lines: string[]) => (
+    <div className="border-t border-rule px-4 py-2">
+      <p className="text-sm text-pretty text-muted">{title}</p>
+      <ul className="mt-1 grid gap-1">
+        {lines.map((l) => (
+          <li key={l} className="selectable font-mono text-sm break-all">
+            {l}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <>
+      {alike &&
+        part("For files like these: only what stands in < > may differ, nothing is overwritten.", [
+          alike,
+        ])}
+      {together.length > 0 &&
+        part(
+          "All steps together: these lines, only in this run, and installing only once.",
+          together,
+        )}
+    </>
+  );
+}
+
+interface Asked {
   task: number;
   step: number;
   body: ToolBody;
-}) {
+}
+
+/** A question for permission, for somebody who has never seen a command. */
+export const PlainQuestion = (asked: Asked) => {
+  const { body } = asked;
+  if (showsCard(body)) return <ProgramCard task={asked.task} step={asked.step} body={body} />;
+  return body.call.name === ASKS_KEY ? <KeyCard {...asked} plain /> : <Permission {...asked} />;
+};
+
+function Permission({ task, step, body }: Asked) {
   // Which answer is on its way.
   const [sent, setSent] = useState<string | null>(null);
   const reply = async (answer: Parameters<typeof answerStep>[2]) => {
@@ -128,6 +164,7 @@ export function PlainQuestion({
             <Diff file={f} />
           </div>
         ))}
+        {body.question && <Wider question={body.question} />}
       </Exactly>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
@@ -145,6 +182,24 @@ export function PlainQuestion({
         >
           No
         </Button>
+        {body.question?.alike && (
+          <Button
+            busy={sent === "alike"}
+            disabled={!!sent}
+            onClick={() => reply({ answer: "alike" })}
+          >
+            Yes to files like these
+          </Button>
+        )}
+        {!!body.question?.together?.length && (
+          <Button
+            busy={sent === "together"}
+            disabled={!!sent}
+            onClick={() => reply({ answer: "together" })}
+          >
+            Yes to all {body.question.together.length} steps
+          </Button>
+        )}
         {body.question?.always && (
           <Button
             kind="quiet"

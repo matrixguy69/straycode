@@ -1,0 +1,85 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#fbfbfa, #1d1f21);
+  --field: light-dark(#efefec, #2b2e31);
+  --line: light-dark(#d3d3ce, #464a4e);
+  --soft: light-dark(#5f6368, #a8adb3);
+  --accent: light-dark(#1d6b4f, #7ad9b0);
+}
+
+body {
+  box-sizing: border-box;
+  width: 340px;
+  margin: 0;
+  padding: 16px;
+  background: var(--ground);
+  font: 14px/1.45 system-ui, "Segoe UI", sans-serif;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+output {
+  display: block;
+  max-height: 88px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--field);
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+p {
+  min-height: 1.45em;
+  margin: 8px 0;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+div {
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  flex: 1;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:active:not(:disabled) {
+  translate: 0 1px;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ground);
+  font-weight: 600;
+}
+
+.main:hover:not(:disabled) {
+  filter: brightness(1.12);
+}

@@ -244,6 +244,10 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX shots_by_project ON shots(project_id, page, at);
     ",
+    "
+    -- What the user calls a thing. The folder keeps its name. Empty: not named.
+    ALTER TABLE projects ADD COLUMN given_name TEXT NOT NULL DEFAULT '';
+    ",
 ];
 
 /// When a command of the user's own runs by itself in a project.
@@ -307,6 +311,8 @@ fn copy_first(db: &Connection, file: &Path, version: usize) -> Result<()> {
 
 pub const MAX_REQUEST_BYTES: usize = 100_000;
 const MAX_TASK_FILES: usize = 50;
+/// The longest name a user can give a thing, in letters.
+const MAX_NAME: usize = 60;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Task {
@@ -345,7 +351,11 @@ pub struct TaskInput {
 pub struct ProjectRow {
     pub id: i64,
     pub path: String,
+    /// The folder's name.
     pub name: String,
+    /// What the user calls it, where they renamed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub given: Option<String>,
     /// False when the folder was deleted or its drive is not connected.
     pub available: bool,
 }
@@ -404,9 +414,12 @@ impl Store {
     }
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>> {
+        // A renamed one is never cut off, or its old name would come back.
         let mut q = self.db.prepare(
-            "SELECT id, path, name FROM projects WHERE chats = 0
-             ORDER BY last_opened DESC, id DESC LIMIT 50",
+            "SELECT id, path, name, nullif(given_name, '') FROM projects
+             WHERE chats = 0 AND (given_name <> '' OR id IN
+                 (SELECT id FROM projects WHERE chats = 0 ORDER BY last_opened DESC, id DESC LIMIT 50))
+             ORDER BY last_opened DESC, id DESC",
         )?;
         let rows = q.query_map([], |r| {
             let path: String = r.get(1)?;
@@ -415,6 +428,7 @@ impl Store {
                 available: Path::new(&path).is_dir(),
                 path,
                 name: r.get(2)?,
+                given: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -504,6 +518,38 @@ impl Store {
             .optional()?
             .map(PathBuf::from)
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "That project is not in your list."))
+    }
+
+    /// Gives a thing a name of the user's own. The folder is not touched.
+    pub fn rename_thing(&self, id: i64, name: &str) -> Result<String> {
+        let plain: String = name
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            // Marks that turn the direction of the text around, or cannot be seen.
+            .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
+            .collect();
+        let name: String = plain
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(MAX_NAME)
+            .collect();
+        let name = name.trim_end();
+        if name.is_empty() {
+            return Err(Error::new(ErrorCode::Invalid, "It needs a name."));
+        }
+        let changed = self.db.execute(
+            "UPDATE projects SET given_name = ?2 WHERE id = ?1 AND chats = 0",
+            params![id, name],
+        )?;
+        if changed == 0 {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                "That project is not in your list.",
+            ));
+        }
+        Ok(name.into())
     }
 
     /// Removes the list entry only. Files are never touched.
@@ -765,6 +811,33 @@ mod tests {
         assert_eq!(s.allowed_commands(p).unwrap(), ["npm test"]);
         s.set_own_command(p, Moment::Done, "").unwrap();
         assert!(s.allowed_commands(p).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_given_name_is_trimmed_limited_and_never_empty() {
+        let t = tempfile::tempdir().unwrap();
+        let store = Store::open(&t.path().join("app.db")).unwrap();
+        let id = store.touch_project(&t.path().join("snake")).unwrap();
+        assert_eq!(store.projects().unwrap()[0].given, None);
+        let name = store.rename_thing(id, "  My\n\u{202e}cat   game ").unwrap();
+        assert_eq!(name, "My cat game");
+        let long = store.rename_thing(id, &"x".repeat(500)).unwrap();
+        assert_eq!(long.len(), MAX_NAME);
+        for bad in ["", "   ", "\n\u{200b}"] {
+            assert!(store.rename_thing(id, bad).is_err(), "{bad:?}");
+        }
+        assert!(store.rename_thing(id + 1, "x").is_err());
+        let chats = store.chats(t.path()).unwrap();
+        assert!(store.rename_thing(chats, "x").is_err());
+        let row = &store.projects().unwrap()[0];
+        assert_eq!(
+            (row.name.as_str(), row.given.as_deref()),
+            ("snake", Some(long.as_str()))
+        );
+        // Opened twice, in other letters, it is the same one and keeps the name.
+        assert_eq!(store.touch_project(&t.path().join("SNAKE")).unwrap(), id);
+        store.touch_project(&t.path().join("snake")).unwrap();
+        assert!(store.projects().unwrap()[0].given.is_some());
     }
 
     #[test]

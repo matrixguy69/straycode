@@ -7,7 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { askFirst, launch, picture } from "./driver.mjs";
+import { askFirst, clear, launch, picture } from "./driver.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
 const shots = process.argv[3];
@@ -352,7 +352,12 @@ try {
   await page.getByText(/your free amount is used up. It is renewed in about/).waitFor();
   assert.equal(cloud[0].model, "@cf/maker/able");
   assert.ok(cloud[0].provider === undefined, "wishes only OpenRouter knows");
+  const limit = page.getByRole("dialog");
+  await limit.getByText("The free amount at Cloudflare Workers AI is used up").waitFor();
+  await limit.getByText("Nothing is lost", { exact: false }).waitFor();
   await shot(page, "services-10-used-up");
+  await limit.getByRole("button", { name: "Not now" }).click();
+  await limit.waitFor({ state: "detached" });
 
   step("the app keeps to a limit per minute itself, and says why it waits");
   // The test lowers Cloudflare's published limit to 2 a minute.
@@ -634,6 +639,6 @@ try {
   }
   router.closeAllConnections();
   ollama.closeAllConnections();
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 process.exit(0);

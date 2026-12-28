@@ -1,0 +1,15 @@
+What kit.js offers. x and y are always the middle. The screen is W wide and H high, about 220 x 145 on a PC, 188 x 325 on a phone; a thing is 16 big. Speeds are per second.
+- game({ title, help, start, update(dt), draw, tap(x, y), turn(x, y), scene, lives, board }): tap comes on a click, finger or Space; turn on an arrow key or swipe, with 1, 0 or -1.
+- make(picture, x, y, { vx, vy, size, colour }): a thing. picture is any emoji, or cat, dog, bunny, frog, ghost, slime, robot, alien, kid, bird, runcat, rundog, rocket, car, rock, coin, heart, star, gem, crate, spike, tree, laser. Rocket and car point up. "hero" is drawn as what KNOBS.hero.value says; so is any knob's name.
+- show(thing or list) draws. fly(list) moves by vx and vy, takes out what is gone, returns how many left the screen.
+- move(thing, speed) with keys or finger; move(thing, speed, "x") only sideways. keys.left, .right, .up, .down, .action are true while held.
+- fall(thing, platforms) pulls it down and is true while it stands; vy = -220 jumps, -150 flaps. chase(thing, other, speed).
+- gates(list, thing, { speed, gap, colour }): walls with gaps to fly through; returns how many were passed.
+- hit(a, b), every(seconds), random(from, to), pick(list), time in seconds.
+- score and lives are shown at the top by themselves, and note("text").
+- good(thing, "+1"), boom(thing), hurt(thing) takes a life, gameOver("why"), win("text"), play("jump") or coin, pop, hit, shoot.
+- scroll(speed) moves the background. ground is the y of the ground.
+- board: 10 makes squares, at least 10 each way, [3, 3] exactly 3 by 3: board.cols, board.rows, board.size, board.at(col, row) gives { x, y }, board.on(x, y) gives { col, row } or null, board.tile(col, row, colour).
+- menu([{ text, price, tap() {} }], "a question"): buttons under the game; a price is paid with score.
+- write(text, x, y, colour), box(x, y, w, h, colour) from its left top corner, circle(x, y, r, colour).
+- Places for scene: day, night, sunset, city, forest, desert, snow, candy, space, water, cave, room; from above: grass, road.

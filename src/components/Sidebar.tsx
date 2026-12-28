@@ -401,7 +401,7 @@ function ProjectFolder({ project, chats, row: show }: ProjectFolderProps) {
           className={`${row} pr-2 ${project.available ? "" : "opacity-50"}`}
         >
           <Icon size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+          <span className="min-w-0 flex-1 truncate">{project.given || project.name}</span>
           <ChevronRight
             size={16}
             strokeWidth={1.75}
@@ -409,7 +409,7 @@ function ProjectFolder({ project, chats, row: show }: ProjectFolderProps) {
           />
         </button>
         <IconButton
-          label={`New chat in ${project.name}`}
+          label={`New chat in ${project.given || project.name}`}
           disabled={!project.available}
           onClick={() => (here ? newTask() : openRecent(project.id, true))}
           small

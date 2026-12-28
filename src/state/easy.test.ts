@@ -7,10 +7,20 @@ import {
   type Services,
   type Task,
 } from "../lib/api";
-import { before03, resetSettings, saveDraft } from "./actions";
-import { leaveWish, sendDraft, sendWish, startRun } from "./agent";
+import { chooseFace, resetSettings, saveDraft } from "./actions";
+import {
+  goOnFree,
+  leaveWish,
+  sendDraft,
+  sendWish,
+  showLimit,
+  startRun,
+  tellWhenBack,
+  tryAgain,
+  willTell,
+} from "./agent";
 import { commandsNow, handleKey } from "./commands";
-import { defaultSettings } from "./settings";
+import { defaultSettings, parseSettings } from "./settings";
 import { get, set, useApp } from "./store";
 
 // Everything here is without "I can code".
@@ -182,6 +192,20 @@ test("a talk that Free Auto kept on this PC does not go online without a yes eit
   expect(get().dialog).toBeNull();
 });
 
+test("a wish that has only just become a game is not asked about", async () => {
+  // Its run ended with the offer of a place of its own; nothing has answered yet.
+  const past = { ...run, id: 3, state: "done", model: "auto" } as Run;
+  const offer = { id: 9, run: 3, body: { kind: "offer", name: "Snake cat" } } as never;
+  const history = { runs: [past], steps: [offer], undoable: [], undone: [], live: null };
+  set({
+    services: online(kilo),
+    tasks: [task({ model: "auto", state: "done" })],
+    histories: { 7: history as never },
+  });
+  expect(await startRun(7)).toBe(true);
+  expect(get().dialog).toBeNull();
+});
+
 test("who chose to stay on this PC is asked before the first wish goes online", async () => {
   set({
     services: online(kilo),
@@ -214,24 +238,44 @@ test("with I can code, a new task keeps the model used last", async () => {
   expect(save.mock.calls[0]?.[2]).toMatchObject({ model: last });
 });
 
-test("the news of 0.3 is only for settings from before it", () => {
-  expect(before03(null)).toBe(false);
-  expect(before03("damaged")).toBe(false);
-  expect(before03("{}")).toBe(true);
-  expect(before03('{"since":10}')).toBe(true);
-  expect(before03('{"since":11}')).toBe(false);
+test("everybody is asked once whether they can code, and both answers are kept", () => {
+  expect(get().settings.chosen).toBe(false);
+  // Whoever had the app before is asked as well.
+  expect(parseSettings('{"since":11,"coder":false}').chosen).toBe(false);
+  set({ view: "library" });
+  chooseFace(true);
+  expect(get().settings).toMatchObject({ coder: true, chosen: true });
+  expect(get().view).toBe("agent");
+  chooseFace(false);
+  expect(get().settings).toMatchObject({ coder: false, chosen: true });
 });
 
-test("resetting the settings does not take the tools away from somebody who codes", () => {
-  set({ settings: { ...defaultSettings, coder: true, zoom: 150 } });
+test("the switch leaves the settings open, and lets what was written stand", () => {
+  write("a cat game");
+  set({ view: "settings" });
+  chooseFace(true);
+  expect(get().view).toBe("settings");
+  expect(get().drafts.new?.request).toBe("a cat game");
+});
+
+test("resetting the settings asks nothing again and takes no tools away", () => {
+  set({ settings: { ...defaultSettings, coder: true, chosen: true, zoom: 150 } });
   resetSettings();
-  expect(get().settings).toMatchObject({ coder: true, zoom: 100 });
+  expect(get().settings).toMatchObject({ coder: true, chosen: true, zoom: 100 });
 });
 
 const press = (key: string, more: KeyboardEventInit = {}) =>
   handleKey(new KeyboardEvent("keydown", { key, ctrlKey: true, ...more }));
 
+test("behind the first question shortcuts open nothing, only the size changes", () => {
+  for (const key of [",", "k", "n"]) expect(press(key), key).toBe(true);
+  expect(get()).toMatchObject({ view: "agent", palette: null });
+  expect(press("=")).toBe(true);
+  expect(get().settings.zoom).toBe(110);
+});
+
 test("shortcuts for files and Git do nothing without I can code, and never reach the web view", () => {
+  set({ settings: { ...defaultSettings, chosen: true } });
   for (const key of ["e", "`", "p", "w", "s", "m"]) expect(press(key), key).toBe(true);
   expect(handleKey(new KeyboardEvent("keydown", { key: "F5" }))).toBe(true);
   expect(get()).toMatchObject({ palette: null, committing: false, terminal: false });
@@ -239,7 +283,73 @@ test("shortcuts for files and Git do nothing without I can code, and never reach
   expect(get().view).toBe("library");
   expect(commandsNow().map((c) => c.title)).not.toContain("Commit changes with Git");
 
-  set({ view: "agent", settings: { ...defaultSettings, coder: true } });
+  set({ view: "agent", settings: { ...defaultSettings, coder: true, chosen: true } });
   press("k");
   expect(get().palette).toBe("all");
+});
+
+const failed = () => {
+  const now = Date.now();
+  const past = { ...run, state: "failed", model: "kilo::a", started: now - 9000 } as Run;
+  const day = {
+    service: "kilo",
+    requests: 1,
+    failed: 1,
+    tokens_read: 0,
+    tokens_written: 0,
+    dollars: 0,
+    last_good: null,
+    last_problem: { at: now - 1000, kind: "used_up", text: "" },
+    meter: null,
+  };
+  vi.spyOn(api, "usageToday").mockResolvedValue([day]);
+  set({
+    services: online(kilo),
+    task: 7,
+    tasks: [task({ model: "kilo::a", state: "failed" })],
+    histories: { 7: { runs: [past], steps: [], undoable: [], undone: [], live: null } },
+  });
+};
+
+test("a run that used up the free amount shows the ways on, but never over something else", async () => {
+  failed();
+  set({ connecting: "openrouter" });
+  await showLimit(7);
+  expect(get().limit).toBeNull();
+  set({ connecting: null, view: "library" });
+  await showLimit(7);
+  expect(get().limit).toBeNull();
+  set({ view: "agent", task: null });
+  await showLimit(7);
+  expect(get().limit).toBeNull();
+  set({ task: 7 });
+  await showLimit(7);
+  expect(get().limit).toEqual({ task: 7, kind: "used_up", services: ["kilo"] });
+});
+
+test("trying again asks the same service once more, and going on takes what is free", async () => {
+  failed();
+  await showLimit(7);
+  expect(await startRun(7)).toBe(false);
+  leaveWish();
+  expect(await tryAgain(7)).toBe(true);
+  expect(get().tasks[0]?.model).toBe("kilo::a");
+  set({ running: [], ollama: here });
+  expect(await goOnFree(7)).toBe(true);
+  expect(get().tasks[0]?.model).toBe("auto");
+});
+
+test("who waits is told once, when the time has come", () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const at = Date.now() + 60_000;
+  tellWhenBack("kilo", "Kilo Gateway", at);
+  tellWhenBack("kilo", "Kilo Gateway", at);
+  expect(willTell("kilo")).toBe(true);
+  vi.advanceTimersByTime(50_000);
+  expect(get().notices).toHaveLength(0);
+  vi.advanceTimersByTime(30_000);
+  expect(get().notices).toHaveLength(1);
+  expect(willTell("kilo")).toBe(false);
+  vi.useRealTimers();
 });

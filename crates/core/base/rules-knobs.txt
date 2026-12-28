@@ -1,0 +1,1 @@
+knobs.js holds 3 to 6 things the user changes by hand, in exactly this form: strict JSON after the =. Kinds: range, choice, colour, switch, text (max), list (columns, max). The app shows them beside the game: never build controls for them. Read KNOBS.name.value every time. The knobs title, scene, lives and sound work by themselves.

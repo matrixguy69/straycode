@@ -36,6 +36,7 @@ import { nextIdeas } from "../lib/nextIdeas";
 import { baseName } from "../lib/paths";
 import { isThanks } from "../lib/pets";
 import { pointText } from "../lib/point";
+import { shownName } from "../lib/things";
 import {
   changeDraft,
   checkOllama,
@@ -89,6 +90,7 @@ function PlacePicker() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setAt(null), []);
   const chats = !!project?.chats;
+  const called = shownName(projects, project);
   const icon = { size: 16, strokeWidth: 1.75, className: "shrink-0 text-muted" };
   const check = <Check size={16} strokeWidth={1.75} className="shrink-0" />;
   const Icon = chats ? MessageCircle : Folder;
@@ -98,7 +100,7 @@ function PlacePicker() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        aria-label={`Where: ${chats ? "no folder" : project?.name}`}
+        aria-label={`Where: ${chats ? "no folder" : called}`}
         data-tip={at ? undefined : chats ? "It can't see or change any files" : project?.path}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
@@ -107,7 +109,7 @@ function PlacePicker() {
         className="flex h-8 max-w-44 min-w-0 items-center gap-2 rounded-md px-2 text-muted answers hover:text-text"
       >
         <Icon size={16} strokeWidth={1.75} className="shrink-0" />
-        <span className="truncate">{chats ? "No folder" : project?.name}</span>
+        <span className="truncate">{chats ? "No folder" : called}</span>
         <ChevronDown size={16} strokeWidth={1.75} className="shrink-0" />
       </button>
       {at && (
@@ -127,7 +129,7 @@ function PlacePicker() {
             },
             ...projects.slice(0, 7).map((p) => ({
               id: String(p.id),
-              label: p.name,
+              label: p.given || p.name,
               disabled: !p.available,
               icon: p.id === project?.id ? check : <Folder {...icon} />,
               run: () => p.id !== project?.id && openRecent(p.id, true),
@@ -357,6 +359,8 @@ interface PromptBoxProps {
   below?: ReactNode;
   /** Only the text, a picture and one button. Always so without "I can code". */
   slim?: boolean;
+  /** The slim box stays one row, however narrow it is. */
+  line?: boolean;
   /** The words on the button of the slim box. */
   word?: string;
   /** What stands in the empty slim box. */
@@ -369,6 +373,7 @@ export function PromptBox({
   run,
   below,
   slim: wanted = false,
+  line = false,
   word = "Make it",
   placeholder,
 }: PromptBoxProps) {
@@ -414,7 +419,9 @@ export function PromptBox({
   }, [stops, justSent]);
   // The first idea for what could come next waits in the empty box; Tab takes it.
   const steps = useApp((s) => (task ? s.histories[task.id]?.steps : undefined));
-  const idea = useMemo(() => (steps ? nextIdeas(run, current(steps))[0] : undefined), [run, steps]);
+  const next = useMemo(() => (steps ? nextIdeas(run, current(steps))[0] : undefined), [run, steps]);
+  // In one row there is no room for it, and it stands above the box.
+  const idea = line ? undefined : next;
   const tabHint = useId();
 
   const write = useCallback(
@@ -525,7 +532,7 @@ export function PromptBox({
     <div
       className={
         slim
-          ? "relative min-w-0 flex-1 @max-[440px]:order-first @max-[440px]:basis-full"
+          ? `relative min-w-0 flex-1 ${line ? "" : "@max-[440px]:order-first @max-[440px]:basis-full"}`
           : "relative"
       }
     >
@@ -547,7 +554,9 @@ export function PromptBox({
         value={text}
         placeholder={
           active
-            ? "Add something while it works"
+            ? line
+              ? "Add something"
+              : "Add something while it works"
             : idea
               ? idea
               : slim
@@ -574,10 +583,10 @@ export function PromptBox({
         onKeyUp={look}
         onClick={look}
         onBlur={() => setAt(null)}
-        className={`peer field-sizing-content block w-full resize-none bg-transparent text-md select-text placeholder:text-muted focus-visible:outline-none ${idea && !text ? "pr-16" : slim ? "pr-2" : "pr-4"} ${
+        className={`peer field-sizing-content block w-full resize-none bg-transparent text-md select-text placeholder:text-muted focus-visible:outline-none ${idea && !text ? "pr-16" : line ? "pr-1" : slim ? "pr-2" : "pr-4"} ${
           slim
             ? // Four lines, then it scrolls.
-              "max-h-24 py-1.5 pl-2 @max-[440px]:pt-3 @max-[440px]:pl-4"
+              `max-h-24 py-1.5 ${line ? "pl-1" : "pl-2 @max-[440px]:pt-3 @max-[440px]:pl-4"}`
             : `max-h-[40vh] pt-3 pb-2 pl-4 ${task ? "" : "min-h-[72px]"}`
         }`}
       />
@@ -648,17 +657,17 @@ export function PromptBox({
           }
         />
         {slim ? (
-          <div className="flex flex-wrap items-end gap-1 p-2 @max-[440px]:p-0">
+          <div className={`flex items-end gap-1 p-2 ${line ? "" : "flex-wrap @max-[440px]:p-0"}`}>
             <IconButton
               label="Add a picture"
-              className="@max-[440px]:mb-2 @max-[440px]:ml-2"
+              className={line ? "" : "@max-[440px]:mb-2 @max-[440px]:ml-2"}
               onClick={() => picker.current?.click()}
             >
               <Plus size={16} strokeWidth={1.75} />
             </IconButton>
             {chooser}
             {area}
-            <span className="hidden flex-1 @max-[440px]:block" />
+            {!line && <span className="hidden flex-1 @max-[440px]:block" />}
             <button
               type={stops ? "button" : "submit"}
               data-tip={
@@ -668,7 +677,7 @@ export function PromptBox({
               aria-busy={stopping || undefined}
               disabled={stops ? stopping || justSent : !ready}
               onClick={onStop}
-              className={`grid h-8 shrink-0 place-items-center rounded-md px-3 font-medium whitespace-nowrap focus-visible:outline-offset-2 @max-[440px]:mr-2 @max-[440px]:mb-2 ${
+              className={`grid h-8 shrink-0 place-items-center rounded-md px-3 font-medium whitespace-nowrap focus-visible:outline-offset-2 ${line ? "" : "@max-[440px]:mr-2 @max-[440px]:mb-2"} ${
                 ready
                   ? "lamp"
                   : stops

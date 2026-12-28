@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Clean link",
+  "version": "0.1.0",
+  "description": "Copy the address of this page without tracking parts, plain or as a Markdown link.",
+  "action": {
+    "default_title": "Clean link",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["activeTab"]
+}

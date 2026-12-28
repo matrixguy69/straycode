@@ -1,15 +1,20 @@
-import { MessageCircle, Search } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { api, type Made, type ProjectRow } from "../lib/api";
-import { GROUPS, STARTERS, type Starter } from "../lib/starters";
+import { Search } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
+import type { Made } from "../lib/api";
+import { type Best, scoreText } from "../lib/gameTalk";
+import { FOR_CODERS, GROUPS, STARTERS, type Starter, starterOf, TAB_FROM } from "../lib/starters";
+import { has } from "../lib/things";
 import { agoText } from "../lib/time";
-import { openAnywhere, openRecent, openStarter, taskName } from "../state/actions";
+import { openAnywhere, openStarter } from "../state/actions";
 import { openPanel } from "../state/panel";
 import { set, useApp } from "../state/store";
+import { firstPage } from "./LivePreview";
 import { Shot } from "./Pictures";
 import { Poster } from "./Poster";
-import { SignPicture } from "./street/Sign";
-import { Button, MiniCat } from "./ui";
+import { bestOf, usePlays } from "./play/usePlays";
+import { MyThings } from "./things/MyThings";
+import { useMade } from "./things/useThings";
+import { Button, linkStyle, MiniCat } from "./ui";
 
 /** Every page of the app is built like this: a name, one sentence, then what is on it. */
 export function Page({ title, about, tools, children }: PageProps) {
@@ -50,13 +55,18 @@ interface FindProps {
   onChange: (text: string) => void;
 }
 
-const has = (query: string, ...texts: string[]) =>
-  query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((w) => texts.some((t) => t.toLowerCase().includes(w)));
+/** The best score as a card says it, or nothing. */
+const bestText = (best: Best | null | undefined) => (best ? `Best: ${scoreText(best)}` : "");
 
-function StarterCard({ starter: s, big }: { starter: Starter; big: boolean }) {
+function StarterCard({
+  starter: s,
+  big,
+  best,
+}: {
+  starter: Starter;
+  big: boolean;
+  best?: Best | null;
+}) {
   const opening = useApp((st) => st.opening);
   return (
     <button
@@ -71,6 +81,7 @@ function StarterCard({ starter: s, big }: { starter: Starter; big: boolean }) {
       <span className="px-4 pt-3 pb-4">
         <span className="block font-pixel text-3xl leading-none">{s.title}</span>
         <span className="mt-2 block text-pretty text-muted">{s.about}</span>
+        {best && <span className="mt-1 block truncate text-sm text-muted">{bestText(best)}</span>}
       </span>
     </button>
   );
@@ -82,11 +93,23 @@ export function Starters() {
   const [group, setGroup] = useState<(typeof GROUPS)[number]>("All");
   const [query, setQuery] = useState("");
   // A bot needs a terminal and a server of one's own.
-  const all = coder ? STARTERS : STARTERS.filter((s) => s.group !== "Bots");
+  const all = coder ? FOR_CODERS : STARTERS.filter((s) => s.group !== "Code");
   const shown = all.filter(
     (s) => (group === "All" || s.group === group) && has(query, s.title, s.about, s.group),
   );
   const full = shown.length === all.length;
+  const tabs = GROUPS.filter(
+    (g) => g === "All" || all.filter((s) => s.group === g).length >= TAB_FROM,
+  );
+  // Of these there is a copy already, and pressing the card goes back to it.
+  const projects = useApp((s) => s.projects);
+  const opening = useApp((s) => s.opening);
+  const copies = projects.filter((p) => p.available && starterOf(p.name));
+  const had = new Set(copies.map((p) => starterOf(p.name)?.id));
+  const plays = usePlays();
+  // Of several copies the one used last: it is what the card opens.
+  const best = (id: string) =>
+    bestOf(plays.get(copies.find((p) => starterOf(p.name)?.id === id)?.id ?? -1));
   return (
     <Page
       title="Starters"
@@ -94,7 +117,7 @@ export function Starters() {
       tools={
         <>
           <div role="group" aria-label="Kind" className="flex flex-wrap gap-2">
-            {GROUPS.filter((g) => coder || g !== "Bots").map((g) => (
+            {tabs.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -115,7 +138,7 @@ export function Starters() {
           {shown.map((s, i) => (
             <li
               key={s.id}
-              className={`@max-[640px]:col-span-12 ${
+              className={`flex flex-col @max-[640px]:col-span-12 ${
                 !full
                   ? "col-span-4 @max-[860px]:col-span-6"
                   : i === 0
@@ -125,7 +148,20 @@ export function Starters() {
                       : "col-span-3 @max-[860px]:col-span-6"
               }`}
             >
-              <StarterCard starter={s} big={full && i < 2} />
+              <div className="flex-1">
+                <StarterCard starter={s} big={full && i < 2} best={best(s.id)} />
+              </div>
+              {had.has(s.id) && (
+                <button
+                  type="button"
+                  disabled={opening}
+                  aria-label={`Start a fresh ${s.title}`}
+                  onClick={() => openStarter(s.id, true)}
+                  className={`${linkStyle} mt-1 self-start`}
+                >
+                  Start fresh
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -142,7 +178,14 @@ export async function openMade(made: Made) {
   openPanel("live", made.task);
 }
 
-export function MadeCard({ made }: { made: Made }) {
+export function MadeCard({ made, best }: { made: Made; best?: Best | null }) {
+  const about = [
+    bestText(best),
+    made.title && made.title !== made.name ? made.name : "",
+    agoText(made.at),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <button
       type="button"
@@ -154,158 +197,38 @@ export function MadeCard({ made }: { made: Made }) {
         <span className="block truncate" data-tip={made.title || made.name}>
           {made.title || made.name}
         </span>
-        <span className="block truncate text-sm text-muted">
-          {made.title && made.title !== made.name ? `${made.name}, ` : ""}
-          {agoText(made.at)}
+        <span className="block truncate text-sm text-muted" data-tip={best ? about : undefined}>
+          {about}
         </span>
       </span>
     </button>
   );
 }
 
-/** What was made here, read again whenever a run ends. */
-export function useMade(): Made[] | null {
-  const [made, setMade] = useState<Made[] | null>(null);
-  const running = useApp((s) => s.running);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a run that ends may have made something
-  useEffect(() => {
-    api.library().then(setMade, () => setMade([]));
-  }, [running]);
-  return made;
-}
+/** Everything that was made: for beginners on one large screen, for coders as pictures. */
+export const Library = () => (useApp((s) => s.settings.coder) ? <Pictures /> : <MyThings />);
 
-/** Something the user has: a page with its picture, or only its name. */
-export interface Thing {
-  /** The same as long as it exists, see `freshOf`. */
-  key: string;
-  project: number;
-  name: string;
-  made: boolean;
-  picture: string | null;
-  at: number | null;
-  open: () => Promise<unknown>;
-}
-
-/** A starter nobody asked to change yet has the name of its folder, "taco-shop-2". */
-const called = (name: string) =>
-  STARTERS.find((s) => new RegExp(`^${s.id}(-\\d+)?$`).test(name))?.title ?? name;
-
-/** Everything that was made, what was used last first. */
-function thingsOf(made: Made[], projects: ProjectRow[]): Thing[] {
-  const place = new Map(projects.map((p, i) => [p.id, i]));
-  const rank = (t: Thing) => place.get(t.project) ?? projects.length;
-  const pictured = new Set(made.map((m) => m.project));
-  return [
-    ...made.map(
-      (m): Thing => ({
-        key: `${m.project}/${m.page}`,
-        project: m.project,
-        name: m.title || m.name,
-        made: true,
-        picture: m.picture || null,
-        at: m.at,
-        open: () => openMade(m),
-      }),
-    ),
-    ...projects
-      .filter((p) => p.available && !pictured.has(p.id))
-      .map(
-        (p): Thing => ({
-          key: String(p.id),
-          project: p.id,
-          name: called(p.name),
-          made: false,
-          picture: null,
-          at: null,
-          open: () => openRecent(p.id),
-        }),
-      ),
-  ].sort((a, b) => rank(a) - rank(b) || (b.at ?? 0) - (a.at ?? 0));
-}
-
-/** The same, from the list as `useMade` has it. Null until that is known. */
-export function useThings(made: Made[] | null): Thing[] | null {
-  const projects = useApp((s) => s.projects);
-  return useMemo(() => made && thingsOf(made, projects), [made, projects]);
-}
-
-/** Something that has only a name yet. */
-function PlainCard({ thing }: { thing: Thing }) {
-  const opening = useApp((s) => s.opening);
-  return (
-    <button
-      type="button"
-      disabled={opening}
-      onClick={thing.open}
-      className="tile group block w-full overflow-hidden rounded-lg border border-rule bg-box text-left"
-    >
-      <SignPicture name={thing.name} size={6} className="aspect-[16/10] border-b border-rule" />
-      <span className="block px-3 py-2">
-        <span className="block truncate" data-tip={thing.name}>
-          {thing.name}
-        </span>
-        <span className="block truncate text-sm text-muted">Ready to change</span>
-      </span>
-    </button>
-  );
-}
-
-/** From so many things on they are looked for by name. */
-const MANY = 8;
-
-/** What was only talked about. Beginners have no list on the left to find it in. */
-function Talks({ query }: { query: string }) {
-  const everywhere = useApp((s) => s.everywhere);
-  const talks = everywhere
-    .filter((a) => a.chat && has(query, taskName(a.task)))
-    .sort((a, b) => b.task.updated - a.task.updated)
-    .slice(0, 30);
-  if (!talks.length) return null;
-  return (
-    <section aria-label="Talks" className="mt-10 max-w-[680px]">
-      <h2 className="mb-2 font-pixel text-pixel">Talks</h2>
-      <ul>
-        {talks.map(({ project, task }) => (
-          <li key={task.id}>
-            <button
-              type="button"
-              onClick={() => openAnywhere(project, task.id)}
-              className="-mx-3 flex h-10 w-[calc(100%+24px)] items-center gap-3 rounded-md px-3 text-left answers"
-            >
-              <MessageCircle size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 truncate" data-tip={taskName(task)}>
-                {taskName(task)}
-              </span>
-              <span className="shrink-0 text-sm text-muted">{agoText(task.updated)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Everything that was made, as pictures. */
-export function Library() {
+function Pictures() {
   const made = useMade();
-  const coder = useApp((s) => s.settings.coder);
-  const things = useThings(made);
+  const plays = usePlays();
+  // The scores belong to a project. Of several pages in it, one is the game.
+  const scored = useMemo(() => {
+    const pages = new Map<number, string[]>();
+    for (const m of made ?? []) pages.set(m.project, [...(pages.get(m.project) ?? []), m.page]);
+    return new Map([...pages].map(([id, all]) => [id, firstPage(all) ?? all[0]]));
+  }, [made]);
   const [query, setQuery] = useState("");
   const shown = useMemo(
     () => (made ?? []).filter((m) => has(query, m.title, m.name, m.page)),
     [made, query],
   );
-  // Without files and folders in sight, everything the user has is here.
-  const plain = useMemo(
-    () => (coder ? [] : (things ?? []).filter((t) => !t.made && has(query, t.name))),
-    [coder, things, query],
-  );
-  const many = coder ? !!made?.length : (things?.length ?? 0) >= MANY;
   return (
     <Page
-      title={coder ? "Library" : "My things"}
+      title="Library"
       about="Everything you made here. Click one to see it and go on with it."
-      tools={many && <Find label="Find something you made" value={query} onChange={setQuery} />}
+      tools={
+        !!made?.length && <Find label="Find something you made" value={query} onChange={setQuery} />
+      }
     >
       {made === null ? (
         <ul aria-hidden="true" className="grid grid-cols-3 gap-4 @max-[640px]:grid-cols-2">
@@ -313,16 +236,14 @@ export function Library() {
             <li key={n} className="pulse h-48 rounded-lg bg-raised" />
           ))}
         </ul>
-      ) : shown.length + plain.length ? (
+      ) : shown.length ? (
         <ul className="grid grid-cols-3 gap-4 @min-[900px]:grid-cols-4 @max-[640px]:grid-cols-2">
           {shown.map((m) => (
             <li key={`${m.project}/${m.page}`} className="later">
-              <MadeCard made={m} />
-            </li>
-          ))}
-          {plain.map((t) => (
-            <li key={t.key} className="later">
-              <PlainCard thing={t} />
+              <MadeCard
+                made={m}
+                best={scored.get(m.project) === m.page ? bestOf(plays.get(m.project)) : null}
+              />
             </li>
           ))}
         </ul>
@@ -343,7 +264,6 @@ export function Library() {
           </div>
         </div>
       )}
-      {!coder && <Talks query={query} />}
     </Page>
   );
 }

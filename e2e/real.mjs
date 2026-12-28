@@ -1,6 +1,6 @@
 // A real model on a real service: nothing here is scripted except the steps a
-// user takes. It needs a data folder where the owner connected OpenRouter in the
-// app themselves; the key never passes through this script.
+// user takes. It needs a data folder where somebody connected OpenRouter in the
+// app by hand; the key never passes through this script.
 //
 //   node e2e/real.mjs target/release/straycode.exe <data folder> <pictures folder>
 //
@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { launch, picture } from "./driver.mjs";
+import { clear, launch, picture } from "./driver.mjs";
 
 const [exe, data, shots] = process.argv.slice(2);
 if (!exe || !data) {
@@ -66,7 +66,7 @@ const step = (name) => {
 
 const problems = [];
 const work = fs.mkdtempSync(path.join(data, "..", "real-run-"));
-// Never the owner's own Ollama: no local model runs on their PC without asking.
+// Never the Ollama of this PC: no local model runs here without being asked for.
 const app = await launch({
   exe,
   work,
@@ -238,6 +238,6 @@ try {
     path.join(shots ?? work, "real-results.json"),
     `${JSON.stringify(results, null, 2)}\n`,
   );
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 console.log("\nDone. Results above; nothing in them is scripted.");

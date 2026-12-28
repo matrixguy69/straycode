@@ -109,24 +109,6 @@ export function windowAt(i: number, rows: number) {
   return { x: 5 + column * 18, y: 24 + (rows - 1 - row) * 19 };
 }
 
-export const PANEL = 352;
-
-/** Beside its house, over its neighbour, and never out of the window. In points. */
-export function placePanel(plan: Plan, house: House, width: number, height: number) {
-  const { unit, houses, ground } = plan;
-  const b = houses[house];
-  const right = (b.x + b.w) * unit + 12;
-  const left = b.x * unit - 12 - PANEL;
-  const at = house === "games" ? right : left;
-  return {
-    left: Math.round(Math.max(12, Math.min(width - PANEL - 12, at))),
-    bottom: Math.round(height - ground * unit + 8),
-    // Room for eight rows where the sky allows it.
-    maxHeight: Math.min(580, Math.round(ground * unit - 20)),
-    transformOrigin: house === "games" ? "left bottom" : "right bottom",
-  };
-}
-
 // ---------- What was seen ----------
 
 /** A page is `project/page`; a project that has no picture yet only `project`. */

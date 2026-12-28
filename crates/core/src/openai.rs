@@ -1,5 +1,6 @@
-//! Talks to services that speak the OpenAI chat format: OpenRouter, and whatever
-//! the user enters. Addresses are checked in `providers`; here they are only used.
+//! Talks to services on the internet or on this PC: those that speak the OpenAI
+//! chat format, and with `anthropic` and `chatgpt` two formats of their own.
+//! Addresses are checked in `providers`; here they are only used.
 //!
 //! The key goes into headers and nowhere else. Every text a service sends back
 //! is cleaned of it before it is shown or saved.
@@ -11,6 +12,7 @@ use crate::{
             bare, ChatRequest, Delta, Failure, Message, Provider, Reply, Role, Stop, ToolCall,
         },
     },
+    anthropic, chatgpt,
     keys::Secret,
     ollama_chat::{error_text, timed_out},
     pace,
@@ -24,9 +26,13 @@ use std::{
 };
 use ureq::{http::HeaderMap, tls, RequestBuilder};
 
+type Response = ureq::http::Response<ureq::Body>;
+
 const PATIENCE: Duration = Duration::from_secs(300);
 const MAX_LINE: u64 = 8 * 1024 * 1024;
 const MAX_ANSWER: usize = 400_000;
+/// What a tool call counts at least, so that 200 empty ones are too much.
+pub(crate) const PER_CALL: usize = MAX_ANSWER / 200;
 const MAX_LIST: u64 = 16 * 1024 * 1024;
 const MAX_MODELS: usize = 2_000;
 
@@ -66,6 +72,25 @@ pub enum Kind {
     OpenRouter,
     /// Lists its models in a format of its own.
     Cloudflare,
+    /// OpenCode Zen. Only its paid models may be used in other apps.
+    Zen,
+    /// Anthropic's own format, with the person's key.
+    Anthropic,
+    /// The person's ChatGPT plan, after signing in. Its key is a token that is
+    /// renewed every hour.
+    ChatGpt,
+}
+
+/// An answer while its pieces arrive, in the format of one kind of service.
+pub(crate) trait Stream {
+    /// Takes the next piece. True: that was the last one.
+    fn add(&mut self, part: &Value, on: &mut dyn FnMut(Delta)) -> Result<bool, Failure>;
+    fn size(&self) -> usize;
+    /// The service said that the answer is complete.
+    fn finished(&self) -> bool;
+    /// Ends an answer that is far too long. Half-written calls are not used.
+    fn cut(&mut self);
+    fn done(self: Box<Self>) -> Result<Reply, Failure>;
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +110,8 @@ pub struct OpenAi {
     /// The user agreed to companies that may train on what they get.
     pub training: bool,
     pub models: Vec<Model>,
+    /// Where the token comes from, for a service with a sign-in.
+    pub session: Option<chatgpt::Session>,
 }
 
 fn number(v: &Value) -> Option<f64> {
@@ -177,6 +204,38 @@ fn read_models(reply: &Value) -> Option<Vec<Model>> {
     )
 }
 
+/// OpenCode's list says what each model costs, for a million tokens. Its free
+/// models may only be used in OpenCode itself, so they are never shown here, and
+/// neither is one whose price is missing.
+fn read_zen(reply: &Value) -> Option<Vec<Model>> {
+    let mut models = read_models(reply)?;
+    let all = reply["data"].as_array()?;
+    models.retain_mut(|model| {
+        let Some(m) = all.iter().find(|m| m["id"] == model.name.as_str()) else {
+            return false;
+        };
+        let cost = &m["cost"]["text"];
+        let price = |side: &str| number(&cost[side]["price"]).filter(|n| *n > 0.0 && *n <= 1_500.0);
+        let Some(both) = price("input").zip(price("output")) else {
+            return false;
+        };
+        if m["type"] != "chat" || model.name.ends_with("-free") {
+            return false;
+        }
+        model.free = Some(false);
+        model.price = Some(both);
+        model.context = m["limit"]["context"].as_u64().or(model.context);
+        model.tools = m["capabilities"]["tools"]["supported"].as_bool();
+        model.vision = m["modalities"]["input"].as_array().map(|all| {
+            all.iter()
+                .filter_map(Value::as_str)
+                .any(|kind| kind.starts_with("image"))
+        });
+        true
+    });
+    Some(models)
+}
+
 fn now() -> Duration {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -242,10 +301,14 @@ fn wait(headers: &HeaderMap) -> Option<u64> {
         .filter(|s| *s < 40 * 24 * 3600)
 }
 
-fn classify(status: u16, detail: &str, wait: Option<u64>) -> Failure {
+pub(crate) fn short(text: &str) -> String {
+    text.chars().take(300).collect()
+}
+
+pub(crate) fn classify(status: u16, detail: &str, wait: Option<u64>) -> Failure {
     let text = detail.to_lowercase();
     let has = |all: &[&str]| all.iter().any(|w| text.contains(w));
-    let short = || detail.chars().take(300).collect::<String>();
+    let short = || short(detail);
     if status == 401 || has(&["authentication failed", "authentication error"]) {
         Failure::BadKey
     } else if status == 429 && has(&["daily free", "per-day", "per day"]) {
@@ -364,8 +427,12 @@ struct Answer {
     finish: Option<String>,
 }
 
-impl Answer {
-    fn add(&mut self, part: &Value, on: &mut dyn FnMut(Delta)) {
+impl Stream for Answer {
+    fn add(&mut self, part: &Value, on: &mut dyn FnMut(Delta)) -> Result<bool, Failure> {
+        if !part["error"].is_null() {
+            let code = part["error"]["code"].as_u64().unwrap_or(500) as u16;
+            return Err(classify(code, &error_text(&part.to_string()), None));
+        }
         if let Some(usage) = part["usage"].as_object() {
             let count = |key: &str| usage.get(key).and_then(Value::as_u64);
             self.reply.tokens_read = count("prompt_tokens").or(self.reply.tokens_read);
@@ -417,14 +484,28 @@ impl Answer {
         if let Some(why) = choice["finish_reason"].as_str() {
             self.finish = Some(why.into());
         }
+        Ok(false)
     }
 
     fn size(&self) -> usize {
-        let calls: usize = self.pieces.iter().map(|p| p.args.len()).sum();
+        let calls: usize = self
+            .pieces
+            .iter()
+            .map(|p| PER_CALL + p.name.len() + p.args.len())
+            .sum();
         self.reply.text.len() + self.reply.thinking.len() + calls
     }
 
-    fn done(mut self) -> Result<Reply, Failure> {
+    fn finished(&self) -> bool {
+        self.finish.is_some()
+    }
+
+    fn cut(&mut self) {
+        self.pieces.clear();
+        self.finish = Some("length".into());
+    }
+
+    fn done(mut self: Box<Self>) -> Result<Reply, Failure> {
         self.reply.cut_off = self.finish.as_deref() == Some("length");
         for piece in self.pieces {
             let args = match piece.args.trim() {
@@ -463,14 +544,90 @@ impl OpenAi {
         config.build().into()
     }
 
-    fn sign<B>(&self, mut request: RequestBuilder<B>) -> RequestBuilder<B> {
-        if !self.secret.key.is_empty() {
-            request = request.header("Authorization", format!("Bearer {}", self.secret.key));
+    /// Puts the key where this service expects it, and nowhere else.
+    fn sign<B>(&self, mut request: RequestBuilder<B>, key: &str) -> RequestBuilder<B> {
+        match self.kind {
+            Kind::Anthropic => {
+                return request
+                    .header("x-api-key", key)
+                    .header("anthropic-version", anthropic::VERSION)
+            }
+            // What is kept beside this token is not for the service's API.
+            Kind::ChatGpt => return request.header("Authorization", format!("Bearer {key}")),
+            _ => {}
+        }
+        if !key.is_empty() {
+            request = request.header("Authorization", format!("Bearer {key}"));
         }
         for (name, value) in &self.secret.headers {
             request = request.header(name, value);
         }
         request
+    }
+
+    /// Asks with a key that is good now. A token that is turned down is renewed
+    /// once; nothing was done with the first question then.
+    fn send(
+        &self,
+        ask: &dyn Fn(&str) -> Result<Response, ureq::Error>,
+        stop: Option<&Stop>,
+    ) -> Result<Response, Failure> {
+        let Some(session) = &self.session else {
+            return ask(&self.secret.key).map_err(|e| self.unreachable(e));
+        };
+        let mut refused: Option<String> = None;
+        loop {
+            let key = session.token(refused.as_deref())?;
+            if stop.is_some_and(Stop::is_set) {
+                return Err(Failure::Stopped);
+            }
+            let answer = ask(&key).map_err(|e| self.unreachable(e))?;
+            if answer.status() != 401 || refused.is_some() {
+                return Ok(answer);
+            }
+            refused = Some(key);
+        }
+    }
+
+    /// Takes keys and tokens out of a text that will be shown or saved.
+    fn hide(&self, text: &str) -> String {
+        let text = self.secret.hide(text);
+        match &self.session {
+            Some(session) => session.hide(&text),
+            None => text,
+        }
+    }
+
+    /// The same in every text of an answer, before anything is cut short: half
+    /// a key would not be recognised any more.
+    fn hidden(&self, value: Value) -> Value {
+        match value {
+            Value::String(t) => Value::String(self.hide(&t)),
+            Value::Array(all) => all.into_iter().map(|v| self.hidden(v)).collect(),
+            Value::Object(all) => all.into_iter().map(|(k, v)| (k, self.hidden(v))).collect(),
+            other => other,
+        }
+    }
+
+    fn clean(&self, failure: Failure) -> Failure {
+        match failure {
+            Failure::NoRoute(t) => Failure::NoRoute(self.hide(&t)),
+            Failure::Refused(t) => Failure::Refused(self.hide(&t)),
+            Failure::Down(t) => Failure::Down(self.hide(&t)),
+            Failure::BadAnswer(t) => Failure::BadAnswer(self.hide(&t)),
+            Failure::Other(t) => Failure::Other(self.hide(&t)),
+            other => other,
+        }
+    }
+
+    /// Where questions go.
+    fn door(&self) -> String {
+        let path = match self.kind {
+            Kind::Anthropic => "messages",
+            Kind::ChatGpt => "responses",
+            _ => "chat/completions",
+        };
+        format!("{}/{path}", self.base)
     }
 
     fn unreachable(&self, e: ureq::Error) -> Failure {
@@ -485,11 +642,11 @@ impl OpenAi {
             ureq::Error::Timeout(_) => Failure::Silent,
             ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => gone,
             ureq::Error::Io(_) => Failure::Interrupted,
-            e => Failure::Other(self.secret.hide(&e.to_string())),
+            e => Failure::Other(self.hide(&e.to_string())),
         }
     }
 
-    fn refused(&self, answer: &mut ureq::http::Response<ureq::Body>) -> Failure {
+    fn refused(&self, answer: &mut Response) -> Failure {
         let status = answer.status().as_u16();
         let wait = wait(answer.headers());
         let text = answer
@@ -502,10 +659,17 @@ impl OpenAi {
             // Kilo's free allowance for one internet connection.
             return Failure::UsedUp { wait };
         }
+        if matches!(self.kind, Kind::Anthropic | Kind::ChatGpt) {
+            let body = self.hidden(serde_json::from_str(&text).unwrap_or(Value::Null));
+            return self.clean(match self.kind {
+                Kind::Anthropic => anthropic::failure(status, &body, wait),
+                _ => chatgpt::failure(status, &body, wait),
+            });
+        }
         // A web page instead of an answer says nothing to the user.
         let text = match error_text(&text) {
             page if page.starts_with('<') => format!("error {status}"),
-            text => self.secret.hide(&text),
+            text => self.hide(&text),
         };
         classify(status, &text, wait)
     }
@@ -515,8 +679,8 @@ impl OpenAi {
     }
 
     fn get_at(&self, address: &str) -> Result<Value, Failure> {
-        let request = self.agent(Some(Duration::from_secs(30))).get(address);
-        let mut answer = self.sign(request).call().map_err(|e| self.unreachable(e))?;
+        let agent = self.agent(Some(Duration::from_secs(30)));
+        let mut answer = self.send(&|key| self.sign(agent.get(address), key).call(), None)?;
         if answer.status() != 200 {
             return Err(self.refused(&mut answer));
         }
@@ -532,6 +696,37 @@ impl OpenAi {
 
     /// Asks which models there are. Sends nothing about the user's work.
     pub fn list(&self) -> Result<Vec<Model>, Failure> {
+        let no_list = || Failure::Other("it did not send a list of models".into());
+        match self.kind {
+            Kind::Anthropic => {
+                let mut all: Vec<Model> = Vec::new();
+                let mut from = String::new();
+                // More pages than it can have means that something is wrong.
+                for _ in 0..20 {
+                    let page = self.get(&format!("/models?limit=1000{from}"))?;
+                    let (models, next) = anthropic::read_models(&page).ok_or_else(no_list)?;
+                    all.extend(models);
+                    match next {
+                        Some(id) if all.len() < MAX_MODELS => from = format!("&after_id={id}"),
+                        _ => break,
+                    }
+                }
+                all.truncate(MAX_MODELS);
+                return Ok(all);
+            }
+            Kind::ChatGpt => {
+                return chatgpt::read_models(&self.get("/models")?).ok_or_else(no_list)
+            }
+            Kind::Zen => {
+                // One list for all the formats it speaks.
+                let host = self.base.find("://").map_or(0, |at| at + 3);
+                let end = self.base[host..].find('/').map(|at| host + at);
+                let origin = &self.base[..end.unwrap_or(self.base.len())];
+                let list = self.get_at(&format!("{origin}/inference/v1/models"))?;
+                return read_zen(&list).ok_or_else(no_list);
+            }
+            _ => {}
+        }
         if self.kind == Kind::Cloudflare {
             let base = self.base.trim_end_matches("/v1");
             let path = "models/search?task=Text%20Generation&per_page=200";
@@ -570,7 +765,7 @@ impl OpenAi {
             .agent(Some(Duration::from_secs(20)))
             .post(format!("{}/chat/completions", self.base));
         let Ok(mut answer) = self
-            .sign(request)
+            .sign(request, &self.secret.key)
             .content_type("application/json")
             .send(r#"{"messages":[],"model":""}"#)
         else {
@@ -603,7 +798,7 @@ impl OpenAi {
             .agent(Some(Duration::from_secs(90)))
             .post(format!("{}/chat/completions", self.base));
         let mut answer = self
-            .sign(request)
+            .sign(request, &self.secret.key)
             .content_type("application/json")
             .send(body.to_string())
             .map_err(|e| self.unreachable(e))?;
@@ -618,6 +813,11 @@ impl OpenAi {
     }
 
     fn body(&self, request: &ChatRequest, plain: bool) -> Value {
+        match self.kind {
+            Kind::Anthropic => return anthropic::body(request, plain),
+            Kind::ChatGpt => return chatgpt::body(request, plain),
+            _ => {}
+        }
         let mut out = json!({
             "model": bare(request.model),
             "messages": messages(request.messages),
@@ -735,16 +935,24 @@ impl OpenAi {
         on: &mut dyn FnMut(Delta),
         stop: &Stop,
     ) -> Result<Reply, Failure> {
-        let mut answer = self
-            .sign(agent.post(format!("{}/chat/completions", self.base)))
-            .content_type("application/json")
-            .send(body.to_string())
-            .map_err(|e| self.unreachable(e))?;
+        let body = body.to_string();
+        let mut answer = self.send(
+            &|key| {
+                self.sign(agent.post(self.door()), key)
+                    .content_type("application/json")
+                    .send(&body)
+            },
+            Some(stop),
+        )?;
         if answer.status() != 200 {
             return Err(self.refused(&mut answer));
         }
         let mut lines = BufReader::new(answer.body_mut().as_reader());
-        let mut so_far = Answer::default();
+        let mut so_far: Box<dyn Stream> = match self.kind {
+            Kind::Anthropic => Box::<anthropic::Answer>::default(),
+            Kind::ChatGpt => Box::<chatgpt::Answer>::default(),
+            _ => Box::<Answer>::default(),
+        };
         let mut line = Vec::new();
         loop {
             if stop.is_set() {
@@ -758,8 +966,8 @@ impl OpenAi {
             };
             if n == 0 {
                 // Some services hang up without the last word.
-                return if so_far.finish.is_some() {
-                    so_far.done()
+                return if so_far.finished() {
+                    so_far.done().map_err(|f| self.clean(f))
                 } else {
                     Err(Failure::Interrupted)
                 };
@@ -770,22 +978,23 @@ impl OpenAi {
             };
             let data = data.trim_ascii();
             if data == b"[DONE]" {
-                return so_far.done();
+                return so_far.done().map_err(|f| self.clean(f));
             }
-            let Ok(part) = serde_json::from_slice::<Value>(data) else {
+            let Ok(mut part) = serde_json::from_slice::<Value>(data) else {
                 return Err(Failure::Interrupted);
             };
-            if !part["error"].is_null() {
-                let code = part["error"]["code"].as_u64().unwrap_or(500) as u16;
-                let text = self.secret.hide(&error_text(&part.to_string()));
-                return Err(classify(code, &text, None));
+            let trouble = part["type"] == "error" || part["type"] == "response.failed";
+            if trouble || !part["error"].is_null() {
+                part = self.hidden(part);
             }
-            so_far.add(&part, on);
+            let ended = so_far.add(&part, on).map_err(|f| self.clean(f))?;
             if so_far.size() > MAX_ANSWER {
-                // A model that cannot stop. Its half-written calls are not used.
-                so_far.pieces.clear();
-                so_far.finish = Some("length".into());
+                // A model that cannot stop.
+                so_far.cut();
                 return so_far.done();
+            }
+            if ended {
+                return so_far.done().map_err(|f| self.clean(f));
             }
         }
     }
@@ -832,10 +1041,10 @@ impl Provider for OpenAi {
                 return Err(Failure::Stopped);
             }
             match self.read_aside(self.body(request, plain), on, stop) {
-                // Some services refuse these two wishes. They are not needed.
+                // Some services refuse these wishes. They are not needed.
                 Err(Failure::Other(why))
                     if !plain
-                        && ["temperature", "stream_options"]
+                        && ["temperature", "stream_options", "effort"]
                             .iter()
                             .any(|w| why.contains(w)) =>
                 {
@@ -924,6 +1133,7 @@ pub(crate) mod tests {
             paid: false,
             training: false,
             models: Vec::new(),
+            session: None,
         }
     }
 
@@ -1130,6 +1340,25 @@ pub(crate) mod tests {
         assert!(matches!(error("200 OK", &broken), Failure::BadAnswer(_)));
         let moved = "302 Found\r\nLocation: http://127.0.0.1:9/";
         assert!(matches!(error(moved, ""), Failure::Other(_)));
+    }
+
+    #[test]
+    fn a_flood_of_empty_calls_is_cut_off() {
+        let call = |n: u64| {
+            delta(
+                json!({ "tool_calls": [{ "index": n, "function": { "name": "x", "arguments": "" } }] }),
+            )
+        };
+        let got = one("200 OK", &sse(&(0..5000).map(call).collect::<Vec<_>>())).unwrap();
+        assert!(got.cut_off && got.calls.is_empty(), "{}", got.calls.len());
+    }
+
+    #[test]
+    fn a_key_at_the_edge_of_a_long_error_in_a_stream_is_hidden() {
+        let long = format!("{} {KEY}", "x".repeat(290));
+        let late = sse(&[json!({ "error": { "code": 500, "message": long } })]);
+        let shown = format!("{:?}", one("200 OK", &late).unwrap_err());
+        assert!(!shown.contains("sk-"), "{shown}");
     }
 
     #[test]

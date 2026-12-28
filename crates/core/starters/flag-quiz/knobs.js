@@ -1,3 +1,9 @@
+// Three moods, each a set of values for some of them.
+window.MOODS = {
+  "chill": { "time": 0, "level": "easy" },
+  "normal": { "time": 12, "level": "normal" },
+  "insane": { "time": 5, "level": "hard" }
+};
 // What can be changed beside the game. The app writes the values here.
 window.KNOBS = {
   "count": { "name": "Questions in a round", "kind": "range", "min": 3, "max": 24, "step": 1, "value": 10 },

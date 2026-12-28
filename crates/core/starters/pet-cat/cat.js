@@ -341,7 +341,7 @@ for (const button of document.querySelectorAll("[data-gives]")) {
   button.addEventListener("click", () => ({ food: feed, fun: play, sleep: nap })[button.dataset.gives]());
 }
 addEventListener("keydown", (event) => {
-  const side = { ArrowLeft: [-14, 0], ArrowRight: [14, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[event.key];
+  const side = { left: [-14, 0], right: [14, 0], up: [0, -12], down: [0, 12] }[wayOf(event)];
   if (!side) return;
   event.preventDefault();
   if (doing !== "play") {

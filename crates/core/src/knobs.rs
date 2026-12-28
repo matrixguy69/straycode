@@ -3,6 +3,9 @@
 //! A page keeps these values in `knobs.js`: `window.KNOBS = { … };`. The file is
 //! written by a model, so it is only ever read as text and never run. Changing a
 //! value replaces exactly that value and leaves every other character alone.
+//!
+//! Before them the file may hold `window.MOODS = { … };`: names of moods, each
+//! with the values some of the knobs have in it.
 
 use crate::{agent::options::Closed, files, preview::may_show, Error, ErrorCode, Project, Result};
 use serde::{Deserialize, Serialize};
@@ -11,6 +14,8 @@ use std::{ops::Range, sync::Mutex};
 
 pub const FILE: &str = "knobs.js";
 const MOST_BYTES: usize = 64 * 1024;
+/// The moods the app knows, from easy to hard.
+pub const MOODS: [&str; 3] = ["chill", "normal", "insane"];
 const MOST: usize = 12;
 const MOST_OPTIONS: usize = 24;
 const MOST_COLUMNS: usize = 6;
@@ -290,29 +295,47 @@ fn fields(json: &str, object: Range<usize>) -> Option<Vec<(String, Range<usize>)
     }
 }
 
-/// `None` when the file is not of the agreed form.
-fn find(text: &str) -> Option<Vec<Found>> {
-    if text.len() > MOST_BYTES {
-        return None;
-    }
-    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
-    let name = blank(text, start, true);
-    let after = name + text[name..].strip_prefix("window.KNOBS").map(|_| 12)?;
+/// Reads `name = {JSON};` from a place on: where the JSON is, whether a `;`
+/// ends it, and where it goes on.
+fn held(text: &str, at: usize, name: &str) -> Option<(Range<usize>, bool, usize)> {
+    let after = at + text[at..].strip_prefix(name).map(|_| name.len())?;
     let equals = blank(text, after, true);
     text[equals..].strip_prefix('=')?;
     let from = blank(text, equals + 1, true);
     let mut read = serde_json::Deserializer::from_str(&text[from..]).into_iter::<Value>();
     read.next()?.ok()?;
     let to = from + read.byte_offset();
-    let mut rest = blank(text, to, true);
-    if text[rest..].starts_with(';') {
-        rest = blank(text, rest + 1, true);
-    }
-    // Anything that follows could change the values behind our back.
-    if rest != text.len() {
+    let rest = blank(text, to, true);
+    let ends = text[rest..].starts_with(';');
+    let rest = if ends {
+        blank(text, rest + 1, true)
+    } else {
+        rest
+    };
+    Some((from..to, ends, rest))
+}
+
+/// Where the moods and the knobs stand. `None` if there is anything else.
+fn parts(text: &str) -> Option<(Option<Range<usize>>, Range<usize>)> {
+    if text.len() > MOST_BYTES {
         return None;
     }
-    let all = fields(text, from..to)?;
+    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut at = blank(text, start, true);
+    let mut moods = None;
+    if text[at..].starts_with("window.MOODS") {
+        let (json, ends, rest) = held(text, at, "window.MOODS")?;
+        (moods, at) = (ends.then_some(json), rest);
+        moods.as_ref()?;
+    }
+    let (knobs, _, rest) = held(text, at, "window.KNOBS")?;
+    // Anything that follows could change the values behind our back.
+    (rest == text.len()).then_some((moods, knobs))
+}
+
+/// `None` when the file is not of the agreed form.
+fn find(text: &str) -> Option<Vec<Found>> {
+    let all = fields(text, parts(text)?.1)?;
     if all.len() > MOST || !all.iter().all(|(id, _)| is_id(id)) {
         return None;
     }
@@ -414,13 +437,87 @@ pub fn list(project: &Project, closed: &[String]) -> Vec<Knob> {
         .unwrap_or_default()
 }
 
+/// A mood and the values the knobs have in it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mood {
+    pub id: String,
+    pub values: serde_json::Map<String, Value>,
+}
+
+/// The moods in the file that this app knows. A value its knob can't have is
+/// left out, and a mood without any as well.
+fn moods_in(text: &str) -> Vec<Mood> {
+    let read = || {
+        let all = fields(text, parts(text)?.0?)?;
+        let knobs = find(text)?;
+        let moods = MOODS.iter().filter_map(|mood| {
+            let at = all.iter().find(|(name, _)| name == mood)?.1.clone();
+            let values: serde_json::Map<_, _> = fields(text, at)?
+                .into_iter()
+                .filter_map(|(id, at)| {
+                    let value: Value = serde_json::from_str(&text[at]).ok()?;
+                    let knob = &knobs.iter().find(|f| f.knob.id() == id)?.knob;
+                    Some((id, knob.clone().with(&value).ok()?.value()))
+                })
+                .collect();
+            let id = (*mood).to_string();
+            (!values.is_empty()).then_some(Mood { id, values })
+        });
+        Some(moods.collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// The moods this page has. Most have none.
+pub fn moods(project: &Project, closed: &[String]) -> Vec<Mood> {
+    load(project, closed)
+        .map(|text| moods_in(&text))
+        .unwrap_or_default()
+}
+
+/// Turns all knobs of a mood at once and says how they stand then.
+pub fn set_mood(project: &Project, closed: &[String], mood: &str) -> Result<Vec<Knob>> {
+    save(project, closed, |text| {
+        let mood = moods_in(text)
+            .into_iter()
+            .find(|m| m.id == mood)
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "There is no such mood here."))?;
+        let mut new = text.to_string();
+        for (id, value) in &mood.values {
+            new = changed(&new, id, value)?;
+        }
+        Ok(new)
+    })?;
+    Ok(list(project, closed))
+}
+
+/// The file as it is once one of its moods was chosen, for each of them.
+pub(crate) fn in_moods(text: &str) -> Vec<String> {
+    let turn = |mood: &Mood| {
+        mood.values
+            .iter()
+            .try_fold(text.to_string(), |new, (id, value)| {
+                changed(&new, id, value).ok()
+            })
+    };
+    moods_in(text).iter().filter_map(turn).collect()
+}
+
 /// Writes one value into the file.
 pub fn set(project: &Project, closed: &[String], id: &str, value: &Value) -> Result<()> {
+    save(project, closed, |text| changed(text, id, value))
+}
+
+fn save(
+    project: &Project,
+    closed: &[String],
+    change: impl FnOnce(&str) -> Result<String>,
+) -> Result<()> {
     // Two sliders let go at once must not undo each other.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let text = load(project, closed).unwrap_or_default();
-    let new = changed(&text, id, value)?;
+    let new = change(&text)?;
     if new == text {
         return Ok(());
     }
@@ -739,6 +836,47 @@ window.KNOBS = {
         assert_eq!(carry(here.as_bytes(), &from, b"other"), b"other");
     }
 
+    #[test]
+    fn a_mood_turns_only_knobs_there_are_to_values_they_can_have() {
+        let moods = r#"window.MOODS = {
+  "chill": { "speed": 2, "walls": false, "hero": "dragon", "nobody": 1, "__proto__": 1 },
+  "insane": { "speed": 99 }, "secret": { "speed": 3 }
+};
+"#;
+        let text = format!("{moods}{GOOD}");
+        assert_eq!(knobs(&text), knobs(GOOD));
+        assert_eq!(
+            serde_json::to_value(moods_in(&text)).unwrap(),
+            json!([{ "id": "chill", "values": { "speed": 2, "walls": false } }])
+        );
+        assert!(moods_in(GOOD).is_empty());
+        for bad in [
+            format!("{} {GOOD}", moods.trim_end().trim_end_matches(';')),
+            format!("{moods} x(); {GOOD}"),
+            format!("{GOOD}{moods}"),
+            format!("{moods}{moods}{GOOD}"),
+            format!("window.MOODS = steal(); {GOOD}"),
+        ] {
+            assert!(knobs(&bad).is_empty() && moods_in(&bad).is_empty(), "{bad}");
+        }
+        let twice = format!("window.MOODS = {{\"chill\":{{\"speed\":2}},\"chill\":{{}}}};{GOOD}");
+        assert!(moods_in(&twice).is_empty());
+
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join(FILE), &text).unwrap();
+        let p = Project::open(t.path()).unwrap();
+        assert!(set_mood(&p, &[], "normal").is_err());
+        assert!(set_mood(&p, &["*.js".into()], "chill").is_err());
+        let after = set_mood(&p, &[], "chill").unwrap();
+        assert_eq!(
+            (after[0].value(), after[3].value()),
+            (json!(2), json!(false))
+        );
+        let file = fs::read_to_string(t.path().join(FILE)).unwrap();
+        assert!(file.starts_with(moods), "the moods themselves stay");
+        assert!(only_values_differ(text.as_bytes(), file.as_bytes()));
+    }
+
     /// The things that come with the app must follow what they teach.
     #[test]
     fn the_starters_follow_the_agreed_form() {
@@ -746,7 +884,24 @@ window.KNOBS = {
         for folder in fs::read_dir(all).unwrap().flatten() {
             if folder.path().join(FILE).is_file() {
                 let p = Project::open(&folder.path()).unwrap();
-                assert!(!list(&p, &[]).is_empty(), "{:?}", folder.path());
+                let knobs = list(&p, &[]);
+                assert!(!knobs.is_empty(), "{:?}", folder.path());
+                let text = fs::read_to_string(folder.path().join(FILE)).unwrap();
+                let moods = moods(&p, &[]);
+                // All three or none, each with the same knobs, none left out.
+                assert_eq!(
+                    moods.len(),
+                    if text.contains("window.MOODS") { 3 } else { 0 }
+                );
+                for mood in &moods {
+                    let ids: Vec<_> = mood.values.keys().collect();
+                    assert_eq!(ids, moods[0].values.keys().collect::<Vec<_>>());
+                    for (id, value) in &mood.values {
+                        let knob = knobs.iter().find(|k| k.id() == id).unwrap();
+                        let normal = mood.id != "normal" || knob.value() == *value;
+                        assert!(normal, "{:?}: normal is how it comes", folder.path());
+                    }
+                }
             }
         }
     }

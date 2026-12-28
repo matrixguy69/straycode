@@ -1,0 +1,304 @@
+:root {
+  --ground: #0d2326;
+  --card: #143237;
+  --line: #ffffff1f;
+  --text: #eef6f2;
+  --soft: #a9c2bd;
+  --accent: #ff8a66;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 17px/1.55 system-ui, "Segoe UI", sans-serif;
+}
+
+.bar,
+main,
+footer {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-inline: 20px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 24px;
+  padding-block: 20px;
+}
+
+a {
+  color: var(--soft);
+  text-underline-offset: 4px;
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.logo {
+  color: var(--text);
+  font: 700 20px var(--display);
+}
+
+nav {
+  display: flex;
+  gap: 20px;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 1.1fr minmax(0, 420px);
+  align-items: center;
+  gap: 48px;
+  padding-block: 40px 72px;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 20px;
+  font-size: clamp(44px, 7vw, 76px);
+  letter-spacing: -0.03em;
+}
+
+.hero p {
+  max-width: 32ch;
+  margin: 0;
+  color: var(--soft);
+  font-size: 20px;
+}
+
+.timer {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--card);
+}
+
+button,
+input {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--soft);
+}
+
+button:active:not(:disabled) {
+  translate: 0 1px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.lengths {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.lengths button {
+  display: grid;
+  padding: 8px 4px;
+  line-height: 1.3;
+}
+
+.lengths span {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.lengths [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #ff8a661c;
+}
+
+.dial {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: min(100%, 270px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+
+.dial svg {
+  position: absolute;
+  inset: 0;
+  rotate: -90deg;
+}
+
+circle {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 6;
+}
+
+circle.passed {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+output {
+  font: 650 66px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero .dial p {
+  max-width: 190px;
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+input {
+  width: 100%;
+  padding: 12px 14px;
+}
+
+.controls {
+  display: flex;
+  gap: 8px;
+}
+
+.main {
+  flex: 1;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #2a0f07;
+  font-weight: 650;
+}
+
+.main:hover:not(:disabled) {
+  border-color: #ffd0c0;
+}
+
+section[id] {
+  padding-block: 40px;
+  border-top: 1px solid var(--line);
+}
+
+h2 {
+  margin: 0 0 24px;
+  font-size: 32px;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li::before {
+  counter-increment: step;
+  content: counter(step, decimal-leading-zero);
+  color: var(--accent);
+  font: 700 15px var(--display);
+}
+
+h3 {
+  margin: 8px 0 6px;
+  font-size: 20px;
+}
+
+.steps p,
+details p {
+  margin: 0;
+  color: var(--soft);
+}
+
+details {
+  max-width: 640px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+summary:hover {
+  color: var(--accent);
+}
+
+details p {
+  padding-top: 8px;
+}
+
+footer {
+  padding-block: 32px 48px;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+@media (max-width: 800px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    padding-block: 16px 48px;
+  }
+
+  .steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  circle.passed {
+    transition: none;
+  }
+}

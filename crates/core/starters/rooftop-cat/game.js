@@ -95,6 +95,7 @@ function start() {
   playing = true;
   hideCard();
   reset();
+  tell("playing", 0, "m");
   jump();
 }
 
@@ -192,6 +193,7 @@ function move(step) {
   }
   if (playing && metres() !== before) {
     $("#score").textContent = metres();
+    tell("playing", metres(), "m");
     if (Math.floor(metres() / 100) > shown) {
       shown = Math.floor(metres() / 100);
       rise(`${shown * 100} m!`, W / 2, H * 0.3);
@@ -225,13 +227,14 @@ function showBar() {
 function finish() {
   playing = false;
   const m = metres();
+  tell("over", m, "m", "roof-best");
   const record = m > best;
   if (record) {
     best = m;
     save("roof-best", best);
     burst(W / 2, H / 3, "#ffc774", 40, 30);
   }
-  showCard(record ? "New record!" : `${m} metres`, `${record ? `${m} metres and ` : ""}${fish} fish. ${pick(["Cats land on their feet. Somewhere.", "Down is also a direction.", "That was not a roof."])}`, "Again");
+  showCard(record ? "New record!" : `${m} metres`, `${record && prefs.name ? `Well run, ${prefs.name}. ` : ""}${record ? `${m} metres and ` : ""}${fish} fish. ${pick(["Cats land on their feet. Somewhere.", "Down is also a direction.", "That was not a roof."])}`, "Again");
   $("#best").textContent = best;
 }
 
@@ -315,7 +318,7 @@ function drawRoof(roof) {
 }
 
 function drawHero() {
-  if (now < safeUntil && Math.floor(now * 12) % 2 && !over) return;
+  if (now < safeUntil && blink(12) && !over) return;
   const hero = HEROES[knob("hero", "ginger")] ?? HEROES.ginger;
   const ink = { ...INK, ...hero };
   const beat = flying ? 0 : Math.floor(way / 9) % 2;
@@ -371,16 +374,16 @@ function frame(step) {
 
 /* ---------- Keys, finger and knobs ---------- */
 
-const JUMP = [" ", "Enter", "ArrowUp", "w", "W"];
+const jumps_ = (event) => event.key === " " || event.key === "Enter" || wayOf(event) === "up";
 addEventListener("keydown", (event) => {
-  if (!JUMP.includes(event.key)) return;
+  if (!jumps_(event)) return;
   event.preventDefault();
   if (event.repeat) return;
   if (cardReady()) start();
   else if (playing) jump();
 });
 addEventListener("keyup", (event) => {
-  if (JUMP.includes(event.key)) letGo();
+  if (jumps_(event)) letGo();
 });
 canvas.addEventListener("pointerdown", () => {
   if (cardReady()) start();

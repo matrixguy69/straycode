@@ -7,7 +7,11 @@
 
 use crate::{files::replace_file, Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 /// What a service needs to know who is asking. Printing it shows nothing.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +94,29 @@ impl Keys {
         serde_json::from_slice(&plain)
             .map(Some)
             .map_err(|_| failed(again))
+    }
+
+    /// Waits until no other copy of the app changes this key, and keeps the
+    /// others waiting until the file is dropped. Windows lets go of it by itself
+    /// when a program ends, however it ends.
+    pub(crate) fn alone(&self, id: &str, patience: Duration) -> Result<fs::File> {
+        let place = self.file(id)?.with_extension("lock");
+        fs::create_dir_all(&self.dir)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(place)?;
+        let until = Instant::now() + patience;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => return Err(failed("Another copy of the app is busy with this sign-in.")),
+            }
+        }
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {

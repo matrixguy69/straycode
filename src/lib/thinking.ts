@@ -1,5 +1,6 @@
-import { AUTO, autoPlaces, findModel, type Models, serviceOf } from "../state/models";
-import type { Service, Today } from "./api";
+import { AUTO, autoPlaces, findModel, type Models, serviceOf, splitModel } from "../state/models";
+import type { Run, Service, Today } from "./api";
+import { duration } from "./time";
 
 /** Nobody says when a free amount comes back, so after this long it is simply tried again. */
 const TRY_AGAIN = 60 * 60_000;
@@ -17,7 +18,7 @@ export function usedUp(service: string, today: Today[], now = Date.now()): boole
 }
 
 /** Where Free Auto may look and is not refused at the moment. */
-const open = (models: Models, today: Today[], now: number) =>
+export const openPlaces = (models: Models, today: Today[], now = Date.now()) =>
   autoPlaces(models).filter((p) => {
     const s = models.services?.connected.find((c) => c.name === p.name && c.local === p.local);
     return !s || s.local || !usedUp(s.id, today, now);
@@ -36,7 +37,7 @@ export function easyModel(
 ): string | null {
   const can = (m: string | null): m is string => {
     if (m === null || !findModel(models, m)?.usable) return false;
-    if (m === AUTO) return open(models, today, now).length > 0;
+    if (m === AUTO) return openPlaces(models, today, now).length > 0;
     const s = serviceOf(m, models.services);
     return !s || s.local || !usedUp(s.id, today, now);
   };
@@ -48,6 +49,59 @@ export const resting = (models: Models, today: Today[], now = Date.now()): Servi
   models.services?.local_only
     ? []
     : (models.services?.connected ?? []).filter((s) => !s.local && usedUp(s.id, today, now));
+
+/** When a used up amount comes back. Only if the service itself said so, never guessed. */
+export function whenBack(service: string, today: Today[], now = Date.now()): number | null {
+  const meter = today.find((t) => t.service === service)?.meter;
+  return meter?.source === "reported" &&
+    meter.share >= 1 &&
+    meter.renews !== null &&
+    meter.renews > now
+    ? meter.renews
+    : null;
+}
+
+/** "Kilo says it comes back at 14:30, in 2 h 5 min." or that it did not say. */
+export function backText(name: string, at: number | null, now = Date.now()): string {
+  if (at === null) return `${name} didn't say when it comes back.`;
+  const day = new Date(at).toDateString() === new Date(now).toDateString();
+  const clock = new Intl.DateTimeFormat(undefined, {
+    ...(day ? {} : { weekday: "long" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+  // Seconds would only pretend to be exact.
+  const left = Math.max(60_000, Math.ceil((at - now) / 60_000) * 60_000);
+  return `${name} says it comes back ${day ? "at" : "on"} ${clock}, in ${duration(left).replace(/ 0 (s|min)$/, "")}.`;
+}
+
+/**
+ * Whether a run ended because a free amount or the person's plan was used up,
+ * and where. Taken from the core's records, not from the words of its message.
+ */
+export function limitOf(
+  run: Pick<Run, "state" | "model" | "started"> | undefined,
+  today: Today[],
+  now = Date.now(),
+): { kind: "used_up" | "plan_limit"; services: string[] } | null {
+  if (run?.state !== "failed") return null;
+  const only = splitModel(run.model).service;
+  if (run.model !== AUTO && only === null) return null;
+  const said = today.filter(
+    ({ service, last_problem: p, last_good }) =>
+      p !== null &&
+      (run.model === AUTO || service === only) &&
+      p.at >= run.started &&
+      p.at > (last_good ?? 0),
+  );
+  const used = said.filter((t) => usedUp(t.service, today, now));
+  if (used.length) return { kind: "used_up", services: used.map((t) => t.service) };
+  // Free Auto never uses a plan. Nobody says when one goes on, so this too is not for ever.
+  const plan = said.find(
+    ({ last_problem: p }) => p?.kind === "plan_limit" && now - p.at < TRY_AGAIN,
+  );
+  return plan ? { kind: "plan_limit", services: [plan.service] } : null;
+}
 
 /** What the app knows about this PC, in bytes. `gpu` is 0 without a graphics card that helps. */
 export interface Pc {

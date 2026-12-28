@@ -2,6 +2,75 @@
 
 Written for people who use the app. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.0 (2026-12-28)
+
+**Play it, change it, keep it. And with Coder on, a fuller agent.**
+
+Security: please update
+
+- Up to 0.3.0, what you typed into fields, keys included, was also kept in plain text on your own PC, by the Windows part that draws the app (WebView2). Now that is off, and what was kept is deleted when the app starts. If others use your Windows account, make new keys at your services
+- Fixed: a project with hidden instructions could make the agent read files outside the project through certain Git commands. Such commands ask now
+- Fixed: a game running in the app could take keys you typed. No page of a game is there while you type a key, and none can take over the keyboard unseen
+- Fixed: short file names could get around the protection of files
+- Connectors start in an empty folder of the app, not inside your project, and hidden signs in commands are refused
+
+First start and top bar
+
+- The app asks once how you want to start: "I'm new to this" or "I can code". Everybody is asked, also after an update
+- **Beginner** or **Coder** is a switch at the top of the window, always in sight
+- **My things** is a button with a little house and the number of things you made
+
+The street and your things
+
+- Under the street: ideas for what to ask, **Go on** with the last thing, and games to open at once
+- The shop is called **Tools** now
+- Walking into a house opens one large view: a list on the left, the chosen one big on the right, with a real picture
+- **My things** shows your things, your best scores, when you last used them and what you have not tried yet. Chats stand below
+- Opening a starter again goes back to your copy instead of making another one. **Start fresh** makes a new one
+
+The playroom
+
+- Every change you wished for is kept as a picture. One press goes back to it, another brings the newer one back
+- **Chill**, **Normal**, **Insane** and **Surprise me** above the controls. The rest of the controls are one press away
+- While you play, the panel beside the game steps back
+- Sound button under the game, and games can start in full screen
+- **Change the game** brings the panel back while you play
+
+New starters
+
+- Grade calculator, flashcards and a stream overlay for OBS (not tried in OBS yet)
+- The school quiz is now called **Quiz maker**, and the tab "School" is gone
+- For Coder mode: a React site, a small API, a command line tool, a browser extension and a portfolio
+- Many small games and pages you ask for start on a ready base with screen, keys and sounds, so the AI writes only the game itself
+- The app plays each new game itself for a moment before it says "ready"
+
+Settings and scores
+
+- What a game or page saves, such as best scores and ticked days, is still there after closing the app. In 0.3.0 it was lost
+- Best scores stand on the cards, and can be cleared in the settings
+- Settings for beginners in new groups: You, Look, Games, AI, My stuff, Keys, Notices
+- Sound, volume, mood, keys, shaking and flashing, and your nickname reach the games
+
+The AI
+
+- The first time you ask for something new, one window offers the free AI: tick the box (18 or older), press one button. Or skip it
+- When a free amount or your plan is used up, a window says what happened, what is kept and the ways on
+- Three more services with your own account, all 18 or older: **Sign in with ChatGPT** (a preview), **Claude** (Anthropic API key) and **OpenCode Zen** (paid models only). None has been tried with a real account yet
+- Free Auto is pickier about which free model may make a game
+
+For Coder mode
+
+- Commands find programs you installed while the app was open
+- Installing may take 30 minutes and converting video or sound an hour before the app gives up
+- Keys in a project's `.env` are hidden in what commands print and in what goes to the AI
+- Connectors for **Roblox Studio**, **GDevelop**, **Godot** and **GameMaker**. Not tried with a real engine
+- The agent finds the programs, recipes and connectors a wish needs, asks before it installs or connects anything, and uses them. Installing through the app has not been tried yet
+- After starting a program, the agent checks that it still runs and answers before it says "done"
+- When a project needs a key, such as a bot token, you type it into a field. It goes into `.env`, and the model never sees it
+- A ready recipe for a Discord bot
+- The agent can search the web after one yes (18 or older, or a parent said yes)
+- Rename, copy and delete for the things you made. A deleted folder goes to the Recycle Bin
+
 ## 0.3.0 (2026-12-24)
 
 **Open it and you are playing. Change it, and it's yours.**

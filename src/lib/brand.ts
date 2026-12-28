@@ -120,6 +120,31 @@ export const inked = (rows: string[], ink: Record<string, string>, left = 0, top
     }),
   );
 
+/** The house of the street, small, for the way to one's own things: 12 x 12. */
+export const HOUSE = [
+  ".....rr.....",
+  "...rrrrrr...",
+  ".rrrrrrrrrr.",
+  "rrrrrrrrrrrr",
+  ".bbbbbbbbbb.",
+  ".b..bbbb..b.",
+  ".b..bbbb..b.",
+  ".bbbbbbbbbb.",
+  ".b..bddb..b.",
+  ".b..bddb..b.",
+  ".bbbbddbbbb.",
+  ".bbbbddbbbb.",
+];
+/** r roof, b brick, d door. */
+export const HOUSE_INK: Record<string, string> = { r: "#7a83c9", b: "#c4694f", d: "#5fb0b0" };
+/** The upper left corner of each of its windows, 2 x 2, in the order they light up. */
+export const HOUSE_PANES = [
+  [2, 5],
+  [8, 5],
+  [2, 8],
+  [8, 8],
+] as const;
+
 /** Colours of what leaves the app or celebrates, the same in every theme. */
 export const PAINT = {
   cat: "#f4a254",
@@ -183,4 +208,6 @@ export const POSTER = {
   straw2: "#3a321a",
   lamp: "#ffc774",
   lampLow: "#c98f45",
+  // The overlay.
+  violet: "#b58cff",
 };

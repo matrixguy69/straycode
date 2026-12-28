@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { flaws, launch, picture } from "./driver.mjs";
+import { clear, flaws, launch, picture } from "./driver.mjs";
 import { call, line, say, scripted, sleep } from "./scripted.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
@@ -206,6 +206,6 @@ try {
   await app.exited;
   await app.browser.close().catch(() => {});
   await model.off();
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
   if (!failed) process.exit(0);
 }

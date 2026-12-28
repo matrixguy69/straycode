@@ -45,6 +45,7 @@ function Output({ program: p, done }: { program: Program; done: () => void }) {
           </h2>
           <p className="text-sm text-muted">
             {programState(p)}, started {agoText(p.started)}
+            {p.folder && ` in ${p.folder}`}
           </p>
         </div>
         {p.running && p.address && (

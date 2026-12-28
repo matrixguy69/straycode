@@ -1,13 +1,14 @@
-// The app as everybody meets it (version 0.3): the street, a game to play at
-// once, knobs, a wish that becomes a game, a friend, and the one question about
+// The app as everybody meets it: the question of the first start, the street, the
+// shelf, a game to play at once, knobs, a wish that becomes a game, a friend, and the one question about
 // how the cat thinks. In the real Windows app; the model is scripted.
 // Usage: node e2e/easy.mjs [path to straycode.exe] [folder for screenshots]
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { example, until, writes } from "./common.mjs";
 import { flaws, launch, picture } from "./driver.mjs";
-import { call, say, scripted, sleep } from "./scripted.mjs";
+import { call, say, scripted } from "./scripted.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
 const shots = process.argv[3];
@@ -27,6 +28,7 @@ const app = await launch({
   port: 9410,
   problems,
   coder: false,
+  welcome: true,
   env: { GIT_CONFIG_GLOBAL: "NUL", OLLAMA_HOST: "127.0.0.1:11514" },
 });
 const { page } = app;
@@ -35,21 +37,8 @@ let failed = true;
 /** Words a beginner should never have to read. */
 const HARD =
   /\b(models?|folders?|projects?|agents?|tokens?|context|API|connectors?|Git|commit|terminal|index\.html|Ollama|npm)\b/i;
-const GAME = `<!doctype html><meta name="viewport" content="width=device-width"><title>Snake cat</title>
-<style>body{margin:0;background:#10241b;color:#fff;font:20px sans-serif}canvas{display:block;width:100%}</style>
-<body><canvas id="c" width="320" height="200"></canvas><button id="go">Start</button>
-<script src="knobs.js"></script><script>
-const x = document.getElementById("c").getContext("2d");
-let n = 0;
-setInterval(() => { n++; x.fillStyle = "#10241b"; x.fillRect(0,0,320,200); x.fillStyle = KNOBS.colour.value; x.fillRect((n * KNOBS.speed.value) % 300, 90, 20, 20); }, 33);
-document.getElementById("go").onclick = (e) => { e.target.textContent = "Go!"; };
-</script></body>`;
-const KNOBS = `// What can be changed.
-window.KNOBS = {
-  "speed": { "name": "Speed", "kind": "range", "min": 1, "max": 10, "step": 1, "value": 4 },
-  "colour": { "name": "Colour", "kind": "colour", "value": "#f4a254" }
-};
-`;
+// What a model writes now: only the knobs and the game, on the base the app lays.
+const MADE = example("board");
 
 try {
   const button = (name, exact = true) => page.getByRole("button", { name, exact });
@@ -59,30 +48,87 @@ try {
     const text = await page.locator("body").innerText();
     assert.equal(text.match(HARD)?.[0], undefined, `a hard word on ${where}`);
   };
-  const until = async (is, what) => {
-    for (let i = 0; i < 80; i++) {
-      if (await is()) return;
-      await sleep(100);
-    }
-    assert.fail(what);
+  /** Buttons of the title bar that leave the window or lie over each other. */
+  const crowded = () =>
+    page.evaluate(() => {
+      const all = [...document.querySelector("header").querySelectorAll("button")]
+        .filter((b) => b.checkVisibility())
+        .map((b) => [b.ariaLabel || b.textContent, b.getBoundingClientRect()]);
+      return all.flatMap(([name, a], i) => [
+        ...(a.left < 0 || a.right > innerWidth + 1 ? [`${name} leaves the window`] : []),
+        ...all
+          .slice(i + 1)
+          .filter(([, b]) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)
+          .map(([other]) => `${name} lies over ${other}`),
+      ]);
+    });
+  const shelf = page.getByRole("region", { name: "Ideas and games" });
+  const small = async (is) => {
+    await page.setViewportSize(is ? { width: 720, height: 480 } : { width: 1200, height: 780 });
+    await page.waitForTimeout(500);
   };
+
+  step("the first start asks one question, and nothing opens behind it");
+  await small(false);
+  const question = page.getByRole("heading", { name: "Hi! How do you want to start?" });
+  await question.waitFor();
+  const beginner = button(/^I'm new to this/, false);
+  await button(/^I can code/, false).waitFor();
+  assert.equal((await beginner.innerText()).match(HARD)?.[0], undefined, "a hard word");
+  assert.equal(await page.getByRole("group", { name: "How you use Straycode" }).count(), 0);
+  await page.waitForTimeout(400);
+  await shot(page, "easy-0-question");
+  assert.deepEqual(await flaws(page), []);
+  await page.keyboard.press("Control+,");
+  await page.waitForTimeout(200);
+  assert.ok(await question.isVisible(), "a shortcut left the question");
+  await small(true);
+  await shot(page, "easy-0-question-small");
+  assert.deepEqual(await flaws(page), []);
+  await small(false);
+  await beginner.click();
+  await button("Games").waitFor();
+
+  step("it is asked once");
+  await page.reload();
+  await button("Games").waitFor({ timeout: 30_000 });
+  assert.equal(await question.count(), 0);
 
   step("it opens on the street, with little to click and no hard words");
   await button("Games").waitFor();
-  await button("Pages").waitFor();
+  await button("Tools").waitFor();
   await button("Yours").waitFor();
   await page.waitForTimeout(700);
   await shot(page, "easy-1-street");
-  const doors = await page.locator("button:visible:not(.w-11), textarea:visible").count();
-  assert.ok(doors <= 12, `${doors} things to click on the first screen`);
+  // The shelf has pictures of its own to press, and is counted by itself.
+  const doors = await page
+    .locator("button:visible:not(.w-11), textarea:visible")
+    .evaluateAll((all) => all.filter((e) => !e.closest('[aria-label="Ideas and games"]')).length);
+  assert.ok(doors <= 14, `${doors} things to click on the first screen`);
   await plain("the street");
   assert.deepEqual(await flaws(page), []);
+
+  step("the shelf has games to open at once, and ideas that only fill the box");
+  await shelf.getByRole("button", { name: "Play Rooftop cat", exact: true }).waitFor();
+  assert.equal(await shelf.getByRole("button", { name: /^Go on/ }).count(), 0, "nothing yet");
+  const ideas = shelf.getByRole("list", { name: "Ideas to ask for" });
+  const idea = ideas.getByRole("button").first();
+  const words = await idea.innerText();
+  await idea.click();
+  assert.equal(await box().inputValue(), words);
+  assert.equal(await page.getByRole("dialog").count(), 0, "an idea sent itself");
+  await box().fill("something of my own");
+  await ideas.waitFor({ state: "hidden" });
+  await box().fill("");
+  await ideas.waitFor();
+  await shot(page, "easy-1-shelf");
+  assert.deepEqual(await crowded(), []);
 
   step("a wish without anything to think with is kept, and asked about once");
   await box().fill("a snake game where the snake is a cat");
   await page.keyboard.press("Enter");
   const way = page.getByRole("dialog");
-  await way.getByText("Pick a brain for the cat").waitFor();
+  await way.getByText("Want to try the AI now?").waitFor();
   await way.getByText("18 or older").first().waitFor();
   await shot(page, "easy-2-way-in");
   await way.getByRole("button", { name: "Not now" }).click();
@@ -95,10 +141,8 @@ try {
   const arcade = page.getByRole("dialog", { name: "Games" });
   await arcade.waitFor();
   await shot(page, "easy-3-arcade");
-  await arcade
-    .getByRole("button", { name: /Play.*Snake|Snake.*Play|^Snake/ })
-    .first()
-    .click();
+  // Once chooses it for the big screen, again opens it.
+  await arcade.getByRole("option", { name: /^Snake/ }).dblclick();
   await frame().locator("canvas").first().waitFor({ timeout: 20_000 });
   await page.waitForTimeout(1200);
   await shot(page, "easy-4-snake");
@@ -130,21 +174,43 @@ try {
   await button("Back to how it was").click();
   await until(() => kept().speed.value === before, "it went back");
 
+  step("how it came stands first, and a mood changes the running game");
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.getByText("How it came.", { exact: true }).waitFor();
+  const moods = page.getByRole("group", { name: "Mood" });
+  await moods.getByRole("button", { name: "Insane" }).click();
+  await until(async () => (await running()) === 9, "the running game is at its hardest");
+  await until(() => kept().speed.value === 9, "the mood was written");
+  await shot(page, "easy-5-mood");
+  await moods.getByRole("button", { name: "Normal" }).click();
+  await until(() => kept().speed.value === before, "normal is how it came");
+  await small(false);
+
   step("a wish becomes a game: the cat builds it, and it is there to play");
   await model.on();
   await button(/^Straycode/, false).click();
   await button("Yours").waitFor();
-  let go;
-  const wait = new Promise((r) => {
-    go = r;
-  });
+  const gate = () => {
+    let open;
+    const shut = new Promise((r) => {
+      open = r;
+    });
+    return { shut, open };
+  };
+  const first = gate();
+  const second = gate();
+  const [writeKnobs, writeGame] = writes("board");
+  const asked = model.asked.length;
   model.script.push(
     async (res) => {
-      await wait;
-      return call("write_file", { path: "index.html", content: GAME })(res);
+      await first.shut;
+      return writeKnobs(res);
     },
-    call("write_file", { path: "knobs.js", content: KNOBS }),
-    say("Your snake is a cat now. Press Start.\n\nNext: Add a score\nNext: Add more fish"),
+    async (res) => {
+      await second.shut;
+      return writeGame(res);
+    },
+    say("Your snake is here. Press Play.\n\nNext: Add a score\nNext: Add more carrots"),
   );
   // The app looks for something to think with by itself, or when asked again.
   await until(async () => {
@@ -162,19 +228,53 @@ try {
   await page.waitForTimeout(1200);
   await shot(page, "easy-6-making");
   await plain("the making");
-  go();
+
+  step("half a game is never shown as ready");
+  first.open();
+  await until(() => model.asked.length === asked + 2, "the model was asked for the game itself");
+  const unfinished = fs.readdirSync(made).find((n) => /snake/i.test(n) && n !== "snake");
+  assert.ok(fs.existsSync(path.join(made, unfinished, "index.html")), "the base is there");
+  assert.ok(fs.existsSync(path.join(made, unfinished, "knobs.js")));
+  assert.ok(!fs.existsSync(path.join(made, unfinished, "game.js")));
+  // Long enough for the app to have looked, had it wanted to.
+  await page.waitForTimeout(1500);
+  assert.equal(await page.getByText("Your game is ready").count(), 0);
+  assert.equal(await button("Play").count(), 0);
+  if (await page.locator("main iframe").count()) {
+    await frame().getByText("It is still being made.").waitFor();
+    assert.equal(await frame().getByRole("button", { name: "Play" }).count(), 0);
+  }
+  await shot(page, "easy-6-half");
+  second.open();
   await page.getByText("Your game is ready").first().waitFor({ timeout: 40_000 });
   await page.waitForTimeout(600);
   await shot(page, "easy-7-ready");
   await plain("the finished game");
   const mine = fs.readdirSync(made).find((n) => /snake/i.test(n) && n !== "snake");
   assert.ok(mine, "it has a place of its own");
-  assert.ok(fs.existsSync(path.join(made, mine, "index.html")));
+  const own = path.join(made, mine);
+  for (const f of ["index.html", "kit.js", "knobs.js"])
+    assert.ok(fs.existsSync(path.join(own, f)), f);
+  assert.equal(fs.readFileSync(path.join(own, "game.js"), "utf8"), MADE.game);
   await button("Play").click();
-  await frame().locator("#go").click();
-  await frame().getByText("Go!").waitFor();
-  await knobs.getByRole("slider", { name: "Speed" }).waitFor();
+
+  step("it plays: one press, the card goes away and the snake moves");
+  await frame().locator("#card").waitFor({ state: "hidden" });
+  const screen = frame().locator("#screen");
+  const drawn = () => screen.evaluate((c) => c.toDataURL());
+  const still = await drawn();
+  await page.keyboard.press("ArrowDown");
+  await until(async () => (await drawn()) !== still, "the picture moves");
+  // Only the game is there while it is played, and one button brings the rest back.
+  await page.waitForTimeout(500);
   await shot(page, "easy-8-play");
+  await button("Change the game").click();
+  // Into the game again: it stands alone again.
+  await button("Send to a friend").waitFor();
+  await screen.click();
+  await page.locator("main[data-alone=true]").waitFor();
+  await button("Change the game").click();
+  await knobs.getByRole("slider", { name: "Speed" }).waitFor();
 
   step("a friend gets one file that needs nothing else");
   await button("Send to a friend").click();
@@ -195,11 +295,37 @@ try {
   await shot(page, "easy-9-friend");
   await page.keyboard.press("Escape");
 
+  step("a change keeps a picture of how it was, and both ways are one press");
+  const knobsOf = () => fs.readFileSync(path.join(own, "knobs.js"), "utf8");
+  model.script.push(
+    call("edit_file", { path: "knobs.js", old_text: "#b98cf0", new_text: "#e8584f" }),
+    say("The snake is red now."),
+  );
+  await box().fill("make the snake red");
+  await page.keyboard.press("Enter");
+  await page.getByText("The snake is red now.").waitFor({ timeout: 40_000 });
+  assert.match(knobsOf(), /#e8584f/);
+  const before2 = page.getByRole("list", { name: "How it looked before" });
+  const old = before2.getByRole("button", { name: /a snake game where the snake is a cat/ });
+  await old.locator("img").waitFor();
+  await page.getByRole("img", { name: "Your game after this change" }).waitFor();
+  await shot(page, "easy-9-changed");
+  await old.click();
+  await until(() => /#b98cf0/.test(knobsOf()), "it is as it was before the change");
+  await page.getByText("Taken back.", { exact: false }).waitFor();
+  await shot(page, "easy-9-back");
+  await button("Bring it back").click();
+  await until(() => /#e8584f/.test(knobsOf()), "the change is back");
+
   step("it lights a window at home, and is found again");
   await button(/^Straycode/, false).click();
   await button("Yours").waitFor();
   await page.waitForTimeout(2600);
   await shot(page, "easy-10-window");
+  await shelf.getByRole("button", { name: "Go on with Bunny snake" }).click();
+  await frame().locator("#screen").waitFor({ timeout: 20_000 });
+  await button(/^Straycode/, false).click();
+  await button("Yours").waitFor();
   await button("My things").click();
   await page.getByRole("heading", { name: "My things" }).waitFor();
   await page.waitForTimeout(400);
@@ -207,10 +333,9 @@ try {
   await plain("My things");
   await page
     .getByRole("main")
-    .getByRole("button", { name: /Snake cat/ })
-    .first()
-    .click();
-  await frame().locator("#go").waitFor({ timeout: 20_000 });
+    .getByRole("option", { name: /Bunny snake/ })
+    .dblclick();
+  await frame().locator("#screen").waitFor({ timeout: 20_000 });
 
   step("only talking makes nothing, and is found under Talks");
   await button(/^Straycode/, false).click();
@@ -222,14 +347,15 @@ try {
   await shot(page, "easy-12-talk");
   await plain("a talk");
   await button("My things").click();
-  await page.getByRole("region", { name: "Talks" }).getByText("why is the sky blue?").waitFor();
+  await page.getByRole("region", { name: "Chats" }).getByText("why is the sky blue?").waitFor();
 
   step("the settings are few, and one switch brings everything back");
   await button("Settings").click();
   const pages = page.getByRole("navigation", { name: "Settings" });
-  assert.ok((await pages.getByRole("button").count()) <= 8);
+  // The way back and eight pages.
+  assert.ok((await pages.getByRole("button").count()) <= 9);
   await shot(page, "easy-13-settings");
-  await page.getByRole("switch", { name: "I can code" }).click();
+  await page.getByRole("button", { name: /^Coder.*Folders, a terminal/ }).click();
   await button("Back to app").click();
   await page.getByRole("navigation", { name: "Tasks" }).waitFor();
   await page.keyboard.press("Control+,");
@@ -238,23 +364,43 @@ try {
   await button(/^Straycode/, false).click();
   await button("Games").waitFor();
 
+  step("the switch at the top does the same, also in a small window");
+  await small(true);
+  await button("Coder").click();
+  await page.getByRole("navigation", { name: "Tasks" }).waitFor();
+  await page.waitForTimeout(400);
+  await shot(page, "easy-14-small-coder");
+  assert.deepEqual(await crowded(), []);
+  assert.deepEqual(await flaws(page), []);
+  await button("Beginner").click();
+  await button("Games").waitFor();
+
   step("it also works in a small window");
-  await page.setViewportSize({ width: 720, height: 480 });
   await page.waitForTimeout(500);
   await shot(page, "easy-14-small-street");
+  // The street needs the height for itself there.
+  assert.equal(await shelf.count(), 0);
+  assert.deepEqual(await crowded(), []);
   assert.deepEqual(await flaws(page), []);
   await button("My things").click();
   await page
     .getByRole("main")
-    .getByRole("button", { name: /Snake cat/ })
-    .first()
-    .click();
-  await frame().locator("#go").waitFor({ timeout: 20_000 });
+    .getByRole("option", { name: /Bunny snake/ })
+    .dblclick();
+  await frame().locator("#screen").waitFor({ timeout: 20_000 });
   await page.waitForTimeout(600);
   await shot(page, "easy-15-small-game");
   assert.deepEqual(await flaws(page), []);
 
-  assert.deepEqual(problems, [], "errors in the console");
+  assert.deepEqual(model.script, [], "the model was asked less often than expected");
+  // The page of a new game stands before its game.js is written, and asks for it.
+  const early = (p) =>
+    /game\.js' because its MIME type/.test(p) || /status of 404 \(Not Found\)/.test(p);
+  assert.deepEqual(
+    problems.filter((p) => !early(p)),
+    [],
+    "errors in the console",
+  );
   console.log("\nAll checks of the easy app passed.");
   failed = false;
 } catch (e) {

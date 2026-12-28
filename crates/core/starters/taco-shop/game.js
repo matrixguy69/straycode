@@ -92,6 +92,7 @@ function openShop() {
   nextGuest = 0.4;
   state = "open";
   hideCard();
+  tell("playing", total, "$");
   showBar();
   sound([523, 659, 784], 0.09);
 }
@@ -147,6 +148,8 @@ function arrive({ guest, want, what }) {
   money += pays;
   earned += pays;
   total += pays;
+  // Behind the card the shop only shows itself: nobody plays yet, or not any more.
+  if (state === "open") tell("playing", total, "$");
   guest.mood = "happy";
   guest.going = now;
   rise(`$${pays}`, guest.x, counter() - 46, "#a5f0b5");
@@ -176,10 +179,11 @@ function endDay() {
   for (const g of guests) g.going ||= now;
   const shop = knob("name", "Taco shop") || "The shop";
   if (over) {
+    tell("over", total, "$", "shop-best");
     const record = total > best;
     if (record) save("shop-best", (best = total));
     fillShop();
-    showCard("Closed", `${shop} made $${total} in ${day} ${day === 1 ? "day" : "days"}. ${record ? "That is your best so far!" : `Your best is $${best}.`}`, "Open again");
+    showCard("Closed", `${shop} made $${total} in ${day} ${day === 1 ? "day" : "days"}. ${record ? `That is your best so far${prefs.name ? `, ${prefs.name}` : ""}!` : `Your best is $${best}.`}`, "Open again");
     return;
   }
   if (!lost && hearts < HEARTS) hearts += 1;

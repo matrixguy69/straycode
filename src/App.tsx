@@ -4,6 +4,7 @@ import { Commit } from "./components/Commit";
 import { Connect } from "./components/Connect";
 import { Easy } from "./components/Easy";
 import { Home } from "./components/Home";
+import { LimitWindow } from "./components/LimitWindow";
 import { ModelView } from "./components/ModelView";
 import { Overlays } from "./components/Overlays";
 import { DropBeside, Pair } from "./components/Pair";
@@ -22,6 +23,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Tooltip } from "./components/Tooltip";
 import { Button, Message } from "./components/ui";
 import { WayIn } from "./components/WayIn";
+import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ownWindow } from "./lib/ownWindow";
 import { themeRules } from "./lib/vscodeTheme";
@@ -286,6 +288,7 @@ function Content() {
   const state = useApp((s) => s.boot);
   const view = useApp((s) => s.view);
   const coder = useApp((s) => s.settings.coder);
+  const chosen = useApp((s) => s.settings.chosen);
   if (state === "loading") return <div className="shuttle w-full" />;
   if (state !== "ready") {
     return (
@@ -298,6 +301,7 @@ function Content() {
       </main>
     );
   }
+  if (!chosen) return <Welcome />;
   if (view === "settings") return <SettingsPage />;
   return coder ? <ProjectView /> : <Easy />;
 }
@@ -307,6 +311,7 @@ export function App() {
   const committing = useApp((s) => s.committing && !!s.project);
   const connecting = useApp((s) => s.connecting);
   const wayIn = useApp((s) => s.wayIn);
+  const limit = useApp((s) => s.limit);
   const sending = useApp((s) => s.sending);
   const replay = useApp((s) => s.replay);
   const share = useApp((s) => s.share);
@@ -325,6 +330,7 @@ export function App() {
       <Overlays />
       {committing && <Commit />}
       {wayIn && <WayIn />}
+      {limit && <LimitWindow limit={limit} />}
       {sending && <SendFriend />}
       {connecting !== null && <Connect key={connecting} id={connecting} />}
       {modelView !== null && <ModelView task={modelView} />}

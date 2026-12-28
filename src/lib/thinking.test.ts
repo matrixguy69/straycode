@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { LocalModel, Service, Services, Today } from "./api";
-import { easyModel, guessPc, resting, strength, usedUp } from "./thinking";
+import {
+  backText,
+  easyModel,
+  guessPc,
+  limitOf,
+  resting,
+  strength,
+  usedUp,
+  whenBack,
+} from "./thinking";
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -99,4 +108,35 @@ test("this PC is judged by its memory and its graphics card", () => {
   // A web view says 8 for everything from 8 up, so that proves nothing.
   expect(strength(guessPc(8))).toBe("unknown");
   expect(strength(guessPc(4))).toBe("small");
+});
+
+test("when it comes back is said only if the service said so", () => {
+  const meter = { share: 1, used: null, most: null, renews: NOW + HOUR, seen: NOW };
+  const day = (source: "reported" | "estimated", renews: number | null) => [
+    today("kilo", { meter: { ...meter, source, renews } }),
+  ];
+  expect(whenBack("kilo", day("reported", NOW + HOUR), NOW)).toBe(NOW + HOUR);
+  expect(whenBack("kilo", day("estimated", NOW + HOUR), NOW)).toBeNull();
+  expect(whenBack("kilo", day("reported", null), NOW)).toBeNull();
+  expect(whenBack("kilo", day("reported", NOW - 1), NOW)).toBeNull();
+  expect(backText("Kilo", null, NOW)).toBe("Kilo didn't say when it comes back.");
+  expect(backText("Kilo", NOW + 5 * 60_000 - 900, NOW)).toMatch(/ in 5 min\.$/);
+  expect(backText("Kilo", NOW + 30 * HOUR, NOW)).toMatch(/comes back on /);
+});
+
+test("a run that failed because an amount was used up is known by the core's records", () => {
+  const run = (model: string, more = {}) =>
+    ({ state: "failed", model, started: NOW - 2 * 60_000, ...more }) as const;
+  const day = [today("kilo")];
+  expect(limitOf(run("kilo::a"), day, NOW)).toEqual({ kind: "used_up", services: ["kilo"] });
+  expect(limitOf(run("auto"), day, NOW)).toEqual({ kind: "used_up", services: ["kilo"] });
+  const plan = [today("chatgpt", { last_problem: { at: NOW, kind: "plan_limit", text: "" } })];
+  expect(limitOf(run("chatgpt::m"), plan, NOW)?.kind).toBe("plan_limit");
+  expect(limitOf(run("chatgpt::m"), plan, NOW + 2 * HOUR)).toBeNull();
+  // Another service, one on this PC, one that ended well, or trouble from before it began.
+  expect(limitOf(run("dear::big"), day, NOW)).toBeNull();
+  expect(limitOf(run("qwen3:4b"), day, NOW)).toBeNull();
+  expect(limitOf({ ...run("kilo::a"), state: "done" }, day, NOW)).toBeNull();
+  expect(limitOf(run("kilo::a", { started: NOW }), day, NOW)).toBeNull();
+  expect(limitOf(undefined, day, NOW)).toBeNull();
 });

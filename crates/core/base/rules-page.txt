@@ -1,0 +1,15 @@
+A new page. The app has already put its look into the folder: base.css and kit.js. Do not read, change or rewrite these two. No plan is needed.
+Write three files with write_file, each complete: knobs.js, index.html, page.js. This is a whole page:
+
+knobs.js
+{knobs}
+index.html
+{html}
+page.js
+{js}
+Yours is what the user asked for, with real words and no empty places.
+- base.css has: section, .card, .grid (cards beside each other), .row (small things in a line), .middle (centred), .big (a large number or emoji), .icon, .pill, .quiet, ul.list with .done, table, nav, label around input, button and button.quiet. For more, add a <style> with var(--main), var(--card), var(--text), var(--quiet).
+- kit.js has: $("#id"), load("name", other) and save("name", value) to remember, pick(list), random(from, to), say("short message"), party() for confetti, play("click") or coin, win, wrong.
+- An element with data-knob="title" always shows that knob. The knobs colour and look work by themselves.
+- knobs.js holds 3 to 6 things the user changes by hand, strict JSON after the =. Kinds: range (min, max, step), choice (options), colour, switch, text (max), list (columns, max). The app shows them beside the page, so never build controls for them. Read KNOBS.name.value every time and draw again on the event "knob".
+- It works at 375 px width. Every button does something. Nothing from the internet.

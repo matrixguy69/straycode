@@ -1,0 +1,272 @@
+/*
+ * One big screen (drawing B): small rows choose, one screen shows. The same
+ * pieces make "My things" and the panels of the houses, so their sizes follow
+ * the room they get and not the window.
+ */
+.things {
+  container: things / size;
+}
+.things > .split {
+  display: grid;
+  height: 100%;
+  grid-template-columns: 432px minmax(0, 1fr);
+}
+.things .side {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.things .show {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+/* Its lines are scrolled to with the keyboard, so the ring needs no room beside it. */
+.things .list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.thing-row {
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  /* Only drawn when it comes near the window. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+  &[aria-selected="true"] {
+    background: var(--fill);
+  }
+  &[aria-selected="true"]:hover {
+    background: var(--fill-hover);
+  }
+}
+.thing-small {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 88px;
+  height: 55px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+[aria-selected="true"] > .thing-small {
+  box-shadow: 0 0 0 2px var(--text);
+}
+/* Nothing of it yet: its light is still off. */
+[data-new="true"] > .thing-small > * {
+  filter: brightness(0.75) saturate(0.65);
+}
+[data-new="true"]:is(:hover, :focus-visible, [aria-selected="true"]) > .thing-small > * {
+  filter: none;
+}
+/* The mark that opens it at once takes the place of its score. */
+.thing-row .go {
+  display: none;
+}
+.thing-row:is(:hover, :focus-visible) .go {
+  display: grid;
+}
+.thing-row:is(:hover, :focus-visible) .score {
+  display: none;
+}
+
+.thing-screen {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  /* Over the picture, or its corners would shine through the line. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  &:focus-visible {
+    outline-offset: 3px;
+  }
+  & .key {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    opacity: 0;
+    scale: 0.92;
+    transition:
+      opacity 120ms,
+      scale 160ms var(--ease-glide);
+  }
+  &:is(:hover, :focus-visible) .key {
+    opacity: 1;
+    scale: 1;
+  }
+  &:active .key {
+    scale: 0.94;
+  }
+}
+.things .big-name {
+  font-size: var(--letter);
+  line-height: 1;
+}
+
+/* The page. */
+.things.page .side {
+  background: var(--wing);
+  padding-top: 28px;
+}
+.things.page .side > header {
+  padding: 0 24px 20px;
+}
+.things.page .list {
+  padding: 0 6px 24px 16px;
+}
+.things.page .show {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 28px 40px 24px;
+}
+@container things (min-width: 1500px) and (min-height: 640px) {
+  .things.page .big-name {
+    font-size: var(--letter-big);
+  }
+}
+
+/* The panel of a house. */
+.things.panel > .split {
+  grid-template-columns: 352px minmax(0, 1fr);
+}
+.things.panel .side {
+  border-right: 1px solid var(--line);
+  padding: 20px 6px 8px 16px;
+}
+.things.panel .side > header {
+  padding: 0 10px 16px 8px;
+}
+.things.panel .show {
+  padding: 24px;
+}
+
+@container things (max-width: 1150px) {
+  .things > .split {
+    grid-template-columns: 304px minmax(0, 1fr);
+  }
+  .things.page .side {
+    padding-top: 20px;
+  }
+  .things.page .side > header {
+    padding: 0 16px 12px;
+  }
+  .things.page .list {
+    padding: 0 0 16px 8px;
+  }
+  .things.page .show {
+    padding: 20px 24px;
+  }
+  .things .thing-row {
+    min-height: 56px;
+    contain-intrinsic-size: auto 56px;
+  }
+  .things .thing-small {
+    width: 64px;
+    height: 40px;
+  }
+}
+@container things (max-width: 1000px) {
+  .things.panel > .split {
+    grid-template-columns: 272px minmax(0, 1fr);
+  }
+  .things.panel .side {
+    padding: 16px 0 8px 8px;
+  }
+  .things.panel .side > header {
+    padding: 0 8px 12px;
+  }
+  .things.panel .show {
+    padding: 16px;
+  }
+}
+@container things (max-width: 860px) {
+  .things > .split,
+  .things.panel > .split {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+  .things.page .show {
+    padding: 16px;
+  }
+}
+/* So little room that there is only the list. */
+.things > .split.alone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A key of cream plastic, as on the toy of the playroom. */
+.thing-key {
+  border-radius: var(--radius-md);
+  background: #efeae2;
+  box-shadow: 0 2px 0 #a99fb0;
+}
+.thing-key.key {
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 4px 0 #a99fb0,
+    0 8px 24px #0006;
+}
+
+/* What has no room steps back: it is in the menu, or not needed to go on. */
+@container things (max-width: 1150px) {
+  .things .wide,
+  .things .facts > :nth-child(3) {
+    display: none;
+  }
+  .things .facts {
+    gap: 20px;
+  }
+  .things .facts dd {
+    font-size: var(--text-lg);
+    line-height: 26px;
+  }
+}
+@container things (max-width: 860px) {
+  .things .facts > :nth-child(2),
+  .things .roomy {
+    display: none;
+  }
+}
+
+/* Over the whole street, and above the shelf where the window is high enough. */
+.house-panel {
+  left: 50%;
+  bottom: clamp(16px, 100% - 638px, 304px);
+  width: min(1192px, 100% - 48px);
+  height: min(614px, 100% - 32px);
+  margin-left: calc(min(1192px, 100% - 48px) / -2);
+  transform-origin: 50% 100%;
+}
+.house-panel[data-house-of="games"] {
+  transform-origin: 0 100%;
+}
+.house-panel[data-house-of="yours"] {
+  transform-origin: 100% 100%;
+}
+/* With nothing in the house there is little to say: a note on the left of it, at
+   the height of its door. The shelf begins at 640 points, and lifts it. */
+.house-empty {
+  right: calc(24px + 30%);
+  bottom: clamp(100px, 304px + (100% - 640px) * 999, 304px);
+  transform-origin: 100% 100%;
+}

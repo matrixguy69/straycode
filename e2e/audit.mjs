@@ -6,8 +6,9 @@
 // Prints a table per rule (how many places break it, and the worst ten), writes
 // every finding to <folder>/audit.json (default: <temp>/straycode-audit) and ends
 // with 1 if any rule has findings, 0 if none, 2 if the audit itself broke.
-// About a minute. The app runs on an invisible desktop, the model is a stand-in,
-// and nothing leaves this PC. Ports 9409 and 11599 must be free.
+// A few minutes. The app runs on an invisible desktop, the model and the service
+// are stand-ins, and nothing leaves this PC. Ports 9409, 9412 and 11599 must be
+// free. The app is started twice: the second time with nothing to think with.
 //
 // How to read a finding: the name a screen reader would say (or the text), a
 // short CSS path with the classes as written in src/, and the screens it was on.
@@ -19,9 +20,11 @@
 // hover (tooltips), timing of animations that are not running on a screen
 // visited, the other themes than dark and light, and anything that needs taste.
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { launch } from "./driver.mjs";
+import { invoke } from "./common.mjs";
+import { clear, launch } from "./driver.mjs";
 import { call, say, scripted } from "./scripted.mjs";
 
 const PORT = 9409;
@@ -690,20 +693,17 @@ function report() {
 }
 
 const watchdog = setTimeout(() => {
-  console.error("The audit took over four minutes and was stopped.");
+  console.error("The audit took over nine minutes and was stopped.");
   process.exit(2);
-}, 240_000);
+}, 540_000);
 
-try {
-  app = await launch({
-    exe,
-    work,
-    data: path.join(work, "data"),
-    port: PORT,
-    fold: true,
-    env: { OLLAMA_HOST: `127.0.0.1:${MODEL_PORT}`, GIT_CONFIG_GLOBAL: "NUL" },
-  });
-  const { page } = app;
+/** A PC of the test's own for the cards of programs: see toolbox.mjs. */
+const pc = path.join(work, "pc");
+const local = path.join(pc, "AppData", "Local");
+fs.mkdirSync(local, { recursive: true });
+
+/** The rules inside the page, the colours and the DevTools line. */
+async function prepare(page) {
   page.setDefaultTimeout(6000);
   await page.setViewportSize(BIG);
   // A PC set to less motion would hide every slow animation.
@@ -715,6 +715,46 @@ try {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("DOM.enable");
   await cdp.send("CSS.enable");
+  return cdp;
+}
+
+/** A stand-in for the free service: it connects, and then says the day is used up. */
+const service = http.createServer((req, res) => {
+  const json = (value, status = 200) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  if (req.url.endsWith("/models"))
+    return json({
+      data: [
+        {
+          id: "free/one:free",
+          name: "free/one:free",
+          context_length: 128_000,
+          supported_parameters: ["tools"],
+          pricing: { prompt: "0", completion: "0", request: "0" },
+        },
+      ],
+    });
+  json({ error: { message: "Rate limit exceeded: free-models-per-day" } }, 429);
+});
+
+try {
+  app = await launch({
+    exe,
+    work,
+    data: path.join(work, "data"),
+    port: PORT,
+    fold: true,
+    welcome: true,
+    env: {
+      OLLAMA_HOST: `127.0.0.1:${MODEL_PORT}`,
+      GIT_CONFIG_GLOBAL: "NUL",
+      PATCHBAY_TEST_PC: pc,
+    },
+  });
+  const { page } = app;
+  const cdp = await prepare(page);
   if (!(await page.evaluate(() => matchMedia("(hover: hover)").matches)))
     console.warn("This desktop reports no mouse: hover findings can't be trusted.");
 
@@ -735,6 +775,13 @@ try {
     await page.getByRole("tab", { name: "Preview", exact: true }).waitFor();
   };
 
+  await visit("first question", async () => {
+    await heading("Hi! How do you want to start?").waitFor();
+    await look("first question");
+    await small("first question");
+  });
+  // Whatever happened there, the rest needs the answer.
+  await button(/^I can code/, false).click();
   await visit("first screen, no model", async () => {
     await home();
     await look("first screen, no model");
@@ -811,6 +858,45 @@ try {
     await look("chat");
     await small("chat");
   });
+  await visit("program cards", async () => {
+    const wish = async () => {
+      await tasks.getByRole("button", { name: "New chat", exact: true }).click();
+      const without = button("New chat without a folder");
+      if (await without.isVisible()) await without.click();
+      await home();
+      await page.locator("[data-composer]").last().fill("make a game in gdevelop with a frog");
+      await page.keyboard.press("Enter");
+      await page
+        .getByRole("region", { name: "Make a project" })
+        .getByRole("button", { name: /^Make / })
+        .click();
+    };
+    const form = (name) => page.getByRole("form", { name, exact: true });
+    const goOn = async (card, word) => {
+      model.script.push(say("Then I explain it.", 2));
+      await card.getByRole("button", { name: word, exact: true }).click();
+      await page.getByText("Then I explain it.").last().waitFor({ timeout: 20_000 });
+      await button("Stop", false).waitFor({ state: "detached" });
+    };
+    await wish();
+    await form("Install GDevelop?").waitFor({ timeout: 30_000 });
+    await look("card to install");
+    await small("card to install");
+    await goOn(form("Install GDevelop?"), "No");
+    // Only its file is needed: nothing is started and nothing listens.
+    fs.mkdirSync(path.join(local, "Programs", "GDevelop"), { recursive: true });
+    fs.writeFileSync(path.join(local, "Programs", "GDevelop", "GDevelop.exe"), "");
+    await wish();
+    const connect = form("Use GDevelop for this?");
+    await connect.waitFor({ timeout: 30_000 });
+    await look("card to connect");
+    await small("card to connect");
+    await connect.getByRole("textbox", { name: "Access key for GDevelop" }).fill("test-key-123456");
+    await connect.getByRole("button", { name: "Yes, use it" }).click();
+    await form("Waiting for GDevelop").getByRole("status").waitFor({ timeout: 20_000 });
+    await look("card while waiting");
+    await goOn(form("Waiting for GDevelop"), "Go on without it");
+  });
   await visit("context menu", async () => {
     await tasks
       .getByRole("button", { name: /^can u help me/ })
@@ -851,35 +937,174 @@ try {
   });
 
   // The same for everybody who did not say "I can code".
-  await visit("easy app", async () => {
-    await page.keyboard.press("Control+,");
-    await page
-      .getByRole("navigation", { name: "Settings" })
-      .getByRole("button", { name: "General", exact: true })
-      .click();
-    await page.getByRole("switch", { name: "I can code" }).click();
-    await look("easy settings");
+  const box = () => page.locator("[data-composer]").last();
+  const nav = page.getByRole("navigation", { name: "Settings" });
+  const street = async () => {
     await button(/^Straycode/, false).click();
     await button("Games").waitFor();
-    await look("street");
+  };
+  const myThings = async () => {
+    await button("My things").click();
+    await heading("My things").waitFor();
+  };
+  await visit("easy app", async () => {
+    await page.keyboard.press("Control+,");
+    await nav.getByRole("button", { name: "General", exact: true }).click();
+    await page.getByRole("switch", { name: "I can code" }).click();
+    await look("easy settings");
+    await street();
+    await page
+      .getByRole("region", { name: "Ideas and games" })
+      .getByRole("button", { name: "All of them" })
+      .waitFor();
+    await look("street with shelf");
     await small("street");
+  });
+  for (const house of ["Games", "Tools", "Yours"])
+    await visit(`panel: ${house}`, async () => {
+      await street();
+      await button(house).click();
+      await page.getByRole("dialog", { name: house }).waitFor();
+      await look(`panel: ${house}`);
+      await small(`panel: ${house}`);
+      await page.keyboard.press("Escape");
+    });
+  await visit("playroom", async () => {
+    await street();
     await button("Games").click();
-    const arcade = page.getByRole("dialog", { name: "Games" });
-    await arcade.waitFor();
-    await look("arcade");
-    await arcade.getByRole("button").nth(1).click();
-    await page.getByRole("slider").first().waitFor({ timeout: 15_000 });
+    await page
+      .getByRole("dialog", { name: "Games" })
+      .getByRole("option", { name: /^Rooftop cat/ })
+      .dblclick();
+    await page.getByRole("slider").first().waitFor({ timeout: 20_000 });
     await page.waitForTimeout(800);
-    await look("playroom");
-    await small("playroom");
+    await look("playroom open");
+    await small("playroom open");
     await button("Send to a friend").click();
     await page.getByRole("dialog").waitFor();
     await look("send to a friend");
     await page.keyboard.press("Escape");
-    await button("My things").click();
-    await heading("My things").waitFor();
-    await look("my things");
+    await page.frameLocator("main iframe").locator("canvas").first().click();
+    await page.locator("main[data-alone=true]").waitFor();
+    await look("playroom while playing");
+    await small("playroom while playing");
+    await button("Change the game").click();
   });
+  await visit("playroom after a change", async () => {
+    model.script.push(
+      call("edit_file", {
+        path: "knobs.js",
+        old_text: '"name": "Sound"',
+        new_text: '"name": "Noise"',
+      }),
+      say("It is changed now.", 2),
+    );
+    await box().fill("call the sound switch noise");
+    await box().press("Enter");
+    await page.getByText("It is changed now.").waitFor({ timeout: 40_000 });
+    await button("Stop", false).waitFor({ state: "detached" });
+    await look("playroom after a change");
+    await small("playroom after a change");
+  });
+  await visit("my things", async () => {
+    await myThings();
+    await look("my things, few");
+    await small("my things, few");
+    const all = await invoke(page, "list_projects");
+    const one = all.find((p) => p.name === "rooftop-cat");
+    for (let n = 1; n <= 40; n++)
+      await invoke(page, "copy_thing", { id: one.id, name: `A rather long name of thing ${n}` });
+    await page.reload();
+    await button("Close window").waitFor({ timeout: 30_000 });
+    await page.evaluate(`(${inPage})(${JSON.stringify(SLOW_ALLOWED)})`);
+    await myThings();
+    await look("my things, many");
+    await small("my things, many");
+    await main.getByRole("option").first().click({ button: "right" });
+    await page.getByRole("menu").waitFor();
+    await look("my things, menu");
+    await page.keyboard.press("Escape");
+  });
+  await visit("easy settings pages", async () => {
+    await page.keyboard.press("Control+,");
+    for (const label of ["You", "Look", "Games", "AI", "My stuff", "Keys", "Notices", "About"])
+      await visit(`easy settings: ${label}`, async () => {
+        await nav.getByRole("button", { name: label, exact: true }).click();
+        await page.getByRole("region", { name: label, exact: true }).waitFor();
+        await look(`easy settings: ${label}`);
+        await small(`easy settings: ${label}`);
+      });
+  });
+  await visit("services with ChatGPT", async () => {
+    await nav.getByRole("button", { name: "AI", exact: true }).click();
+    await button("Show all").click();
+    await button("Connect ChatGPT").scrollIntoViewIfNeeded();
+    await look("services with ChatGPT");
+    await small("services with ChatGPT");
+    await button("Connect ChatGPT").click();
+    await page.getByRole("dialog").waitFor();
+    await look("connect ChatGPT");
+    await small("connect ChatGPT");
+    await page.keyboard.press("Escape");
+    await button("Back to app").click();
+  });
+  await visit("coder after the switch", async () => {
+    await street();
+    // The way back with the switch, and the bar of the coders where it is tightest.
+    await button("Coder").click();
+    await tasks.waitFor();
+    await small("coder after the switch");
+  });
+
+  // Once more, with nothing to think with: the questions about that.
+  app.child.kill();
+  await app.exited;
+  await app.browser.close().catch(() => {});
+  await new Promise((r) => service.listen(0, "127.0.0.1", r));
+  app = await launch({
+    exe,
+    work: path.join(work, "second"),
+    data: path.join(work, "second", "data"),
+    port: PORT + 3,
+    coder: false,
+    env: {
+      // Nothing listens there.
+      OLLAMA_HOST: "127.0.0.1:11598",
+      PATCHBAY_TEST_ORIGIN: `http://127.0.0.1:${service.address().port}`,
+      GIT_CONFIG_GLOBAL: "NUL",
+    },
+  });
+  {
+    const { page } = app;
+    const cdp = await prepare(page);
+    const look = (name, options) => audit(page, cdp, name, options);
+    const small = async (name) => {
+      await page.setViewportSize(SMALL);
+      await look(`${name} 720x480`, { full: false });
+      await page.setViewportSize(BIG);
+    };
+    const dialog = page.getByRole("dialog");
+    await visit("trying the AI", async () => {
+      const box = page.locator("[data-composer]").last();
+      await box.fill("a snake game where the snake is a cat");
+      await box.press("Enter");
+      await dialog.getByText("Want to try the AI now?").waitFor();
+      await look("trying the AI");
+      await small("trying the AI");
+      await dialog.getByRole("button", { name: "Other ways" }).click();
+      await look("ways to think");
+      await small("ways to think");
+      await dialog.getByRole("button", { name: "Back" }).click();
+    });
+    await visit("window at a limit", async () => {
+      await dialog.getByRole("checkbox", { name: /terms/ }).check();
+      await dialog.getByRole("button", { name: "Try it now" }).click();
+      await dialog.getByText("is used up", { exact: false }).first().waitFor({ timeout: 40_000 });
+      await look("window at a limit");
+      await small("window at a limit");
+      await dialog.getByRole("button", { name: "Not now" }).click();
+    });
+  }
 
   clearTimeout(watchdog);
   code = report();
@@ -893,6 +1118,8 @@ try {
     await app.browser.close().catch(() => {});
   }
   if (serving) await model.off();
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  service.closeAllConnections();
+  service.close();
+  clear(work);
 }
 process.exit(code);

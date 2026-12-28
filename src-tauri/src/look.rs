@@ -6,9 +6,18 @@
 //! its own, far outside the screen, that never takes the keyboard. That window
 //! has no way to our commands (see `capabilities/main.json`: only `main` and
 //! `panel-*` have any), can't go to another address, open windows, download or
-//! make a sound, and is gone after a few seconds. Nothing on the page is clicked.
+//! make a sound, and is gone after a few seconds. Of its buttons only the one
+//! that starts a game is pressed, and some keys, by a script of ours: it can do
+//! no more than the page could do to itself.
+//!
+//! A program that runs on this PC, such as a development server, is looked at
+//! the same way. Whether its address may be opened is asked right before, see
+//! `Programs::owns`; where it sends the window after that is not followed.
 
-use patchbay_core::{Error, ErrorCode, Result};
+use patchbay_core::{
+    agent::looked::{Played, PROBE},
+    running, Error, ErrorCode, Result,
+};
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -37,6 +46,8 @@ pub struct Seen {
     pub phone: bool,
     /// There is nothing to see on it.
     pub blank: bool,
+    /// What happened after a game was started.
+    pub played: Played,
     pub picture: Vec<u8>,
 }
 
@@ -44,8 +55,13 @@ const WIDE: (u32, u32) = (1280, 800);
 const PHONE: (u32, u32) = (375, 700);
 /// For one answer of the web view.
 const PATIENCE: Duration = Duration::from_secs(6);
+/// A development server may put the page together only now.
+const SLOW: Duration = Duration::from_secs(25);
 /// What scripts get to draw their first picture.
 const SETTLE: Duration = Duration::from_millis(900);
+/// How long a game goes on before its picture is taken, and after the keys.
+const PLAY: Duration = Duration::from_millis(1800);
+const REACT: Duration = Duration::from_millis(500);
 
 /// One at a time: each needs a good deal of memory for a moment.
 static ONE: Mutex<()> = Mutex::new(());
@@ -63,8 +79,9 @@ fn trouble(what: impl std::fmt::Display) -> Error {
     )
 }
 
-/// Closes the window whatever happens.
-struct Window(WebviewWindow);
+/// Closes the window whatever happens. The second part is where the page wanted
+/// to go and was not let.
+struct Window(WebviewWindow, Arc<Mutex<Option<String>>>);
 
 impl Drop for Window {
     fn drop(&mut self) {
@@ -77,6 +94,8 @@ impl Window {
         let blank = Url::parse("about:blank").map_err(trouble)?;
         let label = format!("look-{}", COUNT.fetch_add(1, Ordering::Relaxed));
         let home = page.origin();
+        let away: Arc<Mutex<Option<String>>> = Arc::default();
+        let refused = away.clone();
         tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
             .title("Straycode looks at a page")
             .inner_size(f64::from(WIDE.0), f64::from(WIDE.1))
@@ -87,12 +106,23 @@ impl Window {
             .skip_taskbar(true)
             .focused(false)
             .focusable(false)
-            .on_navigation(move |to| to.as_str() == "about:blank" || to.origin() == home)
+            .general_autofill_enabled(false)
+            .on_navigation(move |to| {
+                let stays = to.as_str() == "about:blank" || to.origin() == home;
+                if !stays {
+                    *refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(short(to.as_str()));
+                }
+                stays
+            })
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .on_download(|_, _| false)
             .build()
-            .map(Self)
+            .map(|window| Self(window, away))
             .map_err(trouble)
+    }
+
+    fn away(&self) -> Option<String> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Does something with the web view on the thread it belongs to.
@@ -115,6 +145,10 @@ impl Window {
 
     /// Asks the web view something in the language of its developer tools.
     fn ask(&self, method: &str, params: Value) -> Result<Value> {
+        self.ask_for(method, params, PATIENCE)
+    }
+
+    fn ask_for(&self, method: &str, params: Value, patience: Duration) -> Result<Value> {
         let (method, params) = (HSTRING::from(method), HSTRING::from(params.to_string()));
         let (tell, hear) = mpsc::channel();
         self.with(move |core| {
@@ -128,7 +162,7 @@ impl Window {
             unsafe { core.CallDevToolsProtocolMethod(&method, &params, &done) }
         })?;
         let text = hear
-            .recv_timeout(PATIENCE)
+            .recv_timeout(patience)
             .map_err(|_| trouble("the page did not answer"))?
             .map_err(trouble)?;
         serde_json::from_str(&text).map_err(trouble)
@@ -210,9 +244,16 @@ fn listeners(window: &Window, what: &str) -> Result<usize> {
 /// Whether something listens to a button, on itself or further up. `everywhere`:
 /// the page listens to every click.
 fn works(window: &Window, at: usize, everywhere: bool) -> Result<bool> {
-    // A form sends itself, and an attribute counts as well.
+    // A form sends itself, and an attribute counts as well. React listens once
+    // for the whole page, at the element it was given; what a button does
+    // stands in the properties it keeps beside each element.
     let plain = window.run(&format!(
         "(() => {{ const e = window.__straycode[{at}];
+          const does = ['onClick', 'onClickCapture', 'onPointerDown', 'onPointerUp', 'onMouseDown', 'onMouseUp', 'onTouchStart', 'onTouchEnd'];
+          for (let p = e; p; p = p.parentElement) {{
+            const key = Object.keys(p).find((k) => k.startsWith('__reactProps$'));
+            if (key && does.some((n) => typeof p[key]?.[n] === 'function')) return true;
+          }}
           for (let p = e; p; p = p.parentElement) if (p.onclick || p.onpointerdown || p.onmousedown || p.hasAttribute('onclick')) return true;
           return !!(e.form && (e.type === 'submit' || e.type === 'reset')) || !!e.closest('a[href], summary, label')
             || e.hasAttribute('popovertarget') || e.hasAttribute('commandfor'); }})()"
@@ -227,7 +268,8 @@ fn works(window: &Window, at: usize, everywhere: bool) -> Result<bool> {
         if window.run(&format!("!!({what})"))? != true {
             break;
         }
-        if listeners(window, &what)? > 0 {
+        let react = format!("Object.keys({what}).some((k) => k.startsWith('__reactContainer$'))");
+        if window.run(&react)? != true && listeners(window, &what)? > 0 {
             return Ok(true);
         }
     }
@@ -239,8 +281,68 @@ fn short(text: &str) -> String {
     line.chars().take(200).collect()
 }
 
-/// Opens the page, looks at it and closes it again. Takes two to four seconds.
+/// How many clicks the window itself listens to, on an empty page we answer
+/// with ourselves: a server would send its real page for any address.
+fn own_listeners(window: &Window, page: &Url, wait: &mpsc::Receiver<()>) -> Result<usize> {
+    let (tell, hear) = mpsc::channel();
+    window.listen("Fetch.requestPaused", move |e| {
+        let _ = tell.send(e["requestId"].as_str().unwrap_or("").to_string());
+    })?;
+    window.ask(
+        "Fetch.enable",
+        json!({ "patterns": [{ "urlPattern": "*/.straycode-nothing" }] }),
+    )?;
+    let nothing = page.join("/.straycode-nothing").map_err(trouble)?;
+    // Asking the web view to go there would only answer after our own answer.
+    window.run(&format!("location.href = {}; 0", json!(nothing.as_str())))?;
+    let id = hear.recv_timeout(PATIENCE).map_err(trouble)?;
+    window.ask(
+        "Fetch.fulfillRequest",
+        json!({
+            "requestId": id,
+            "responseCode": 200,
+            "responseHeaders": [{ "name": "Content-Type", "value": "text/html" }],
+            "body": "PCFkb2N0eXBlIGh0bWw+", // <!doctype html>
+        }),
+    )?;
+    let _ = wait.recv_timeout(PATIENCE);
+    let own = listeners(window, "document")? + listeners(window, "window")?;
+    window.ask("Fetch.disable", json!({}))?;
+    Ok(own)
+}
+
+/// What a development server writes over the page when it can't build it.
+const OVERLAY: &str = "(() => {
+  const inside = (name, part) => document.querySelector(name)?.shadowRoot?.querySelector(part)?.textContent;
+  return (inside('vite-error-overlay', '.message-body')
+    || inside('nextjs-portal', '[data-nextjs-dialog-header], [data-nextjs-dialog-content]')
+    || '').trim();
+})()";
+
+const BLANK: &str = "(() => { const b = document.body; if (!b) return true;
+  return !b.innerText.trim() && !b.querySelector('canvas, svg, img, video, input, button, iframe'); })()";
+
+/// Opens a page of the project, looks at it and closes it again. Takes two to
+/// four seconds, for a game about two more.
 pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
+    look_with(app, address, None)
+}
+
+/// The same for the page of a program that runs on this PC. `still` is asked
+/// right before it is opened: whether the address still belongs to it.
+pub fn look_running(
+    app: &AppHandle,
+    address: &str,
+    still: &dyn Fn() -> Result<()>,
+) -> Result<Seen> {
+    look_with(app, address, Some(still))
+}
+
+fn look_with(
+    app: &AppHandle,
+    address: &str,
+    server: Option<&dyn Fn() -> Result<()>>,
+) -> Result<Seen> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let page = Url::parse(address).map_err(trouble)?;
     let window = Window::open(app, &page)?;
@@ -292,15 +394,38 @@ pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
     window.size(WIDE, false)?;
     // The window itself listens to a few clicks; those are not the page's. A
     // page that isn't there shows how many.
-    let nothing = page.join("/.straycode-nothing").map_err(trouble)?;
-    window.ask("Page.navigate", json!({ "url": nothing.as_str() }))?;
-    let _ = wait.recv_timeout(PATIENCE);
-    let own = listeners(&window, "document")? + listeners(&window, "window")?;
+    let own = if server.is_some() {
+        // Without it no button is called useless.
+        own_listeners(&window, &page, &wait).ok()
+    } else {
+        let nothing = page.join("/.straycode-nothing").map_err(trouble)?;
+        window.ask("Page.navigate", json!({ "url": nothing.as_str() }))?;
+        let _ = wait.recv_timeout(PATIENCE);
+        Some(listeners(&window, "document")? + listeners(&window, "window")?)
+    };
     errors.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    window.ask("Page.navigate", json!({ "url": address }))?;
+    while wait.try_recv().is_ok() {}
+    let patience = if server.is_some() { SLOW } else { PATIENCE };
+    if let Some(still) = server {
+        still()?;
+    }
+    window.ask_for("Page.navigate", json!({ "url": address }), patience)?;
     // One that never finishes loading is looked at as it is.
-    let _ = wait.recv_timeout(PATIENCE);
+    let _ = wait.recv_timeout(patience);
     std::thread::sleep(SETTLE);
+    if server.is_some() {
+        // It may have to fetch something before there is anything to see.
+        let until = Instant::now() + PATIENCE;
+        while window.run(BLANK)? == true && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let here = window.run("location.origin")?;
+        if here != page.origin().ascii_serialization() {
+            return Err(running::away(&window.away().unwrap_or_default()));
+        }
+        let overlay = window.run(OVERLAY)?;
+        note(&errors, short(overlay.as_str().unwrap_or("")));
+    }
 
     let mut seen = Seen {
         title: window
@@ -310,16 +435,35 @@ pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
             .unwrap_or_default(),
         ..Seen::default()
     };
-    seen.blank = window.run(
-        "(() => { const b = document.body; if (!b) return true;
-          return !b.innerText.trim() && !b.querySelector('canvas, svg, img, video, input, button, iframe'); })()",
-    )? == true;
+    seen.blank = window.run(BLANK)? == true;
     // A bar at the edge is no part of the picture. If it stays, it stays.
     let _ = window.run(
         "(() => { const s = document.createElement('style');
           s.textContent = '::-webkit-scrollbar { display: none }';
           document.head?.append(s); return true; })()",
     );
+    let names = window.run(BUTTONS)?;
+    let names: Vec<String> = serde_json::from_value(names).unwrap_or_default();
+    seen.buttons = names.len();
+    let all = listeners(&window, "document")? + listeners(&window, "window")?;
+    let everywhere = own.is_none_or(|own| all > own);
+    // Asking about each takes a moment, so not forever.
+    let until = Instant::now() + Duration::from_secs(3);
+    for (at, name) in names.into_iter().enumerate() {
+        if Instant::now() > until {
+            break;
+        }
+        if !works(&window, at, everywhere)? {
+            seen.dead.push(name);
+        }
+    }
+    // A game is started, so that its picture shows the game and not a card, and
+    // so that mistakes that only come up while playing are heard as well.
+    window.run(PROBE)?;
+    let game = window.run("__straycodeLook.start()")? == true;
+    if game {
+        std::thread::sleep(PLAY);
+    }
     let shot = window.ask(
         "Page.captureScreenshot",
         json!({
@@ -333,20 +477,12 @@ pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
         shot["data"].as_str().unwrap_or(""),
     )
     .map_err(trouble)?;
-    let names = window.run(BUTTONS)?;
-    let names: Vec<String> = serde_json::from_value(names).unwrap_or_default();
-    seen.buttons = names.len();
-    let everywhere = listeners(&window, "document")? + listeners(&window, "window")? > own;
-    // Asking about each takes a moment, so not forever.
-    let until = Instant::now() + Duration::from_secs(3);
-    for (at, name) in names.into_iter().enumerate() {
-        if Instant::now() > until {
-            break;
-        }
-        if !works(&window, at, everywhere)? {
-            seen.dead.push(name);
-        }
+    if game {
+        window.run("__straycodeLook.use()")?;
+        std::thread::sleep(REACT);
     }
+    let report = window.run("__straycodeLook.report()")?;
+    seen.played = Played::read(report);
     window.size(PHONE, true)?;
     std::thread::sleep(Duration::from_millis(250));
     // A page that says nothing about phones is shown tiny there: as wide as a desk.
@@ -355,6 +491,12 @@ pub fn look(app: &AppHandle, address: &str) -> Result<Seen> {
         .run(wide)?
         .as_f64()
         .is_some_and(|w| w <= f64::from(PHONE.0) + 1.0);
+    if let Some(to) = window.away().filter(|_| server.is_some()) {
+        note(
+            &errors,
+            format!("The page wanted to go to {to}. The app did not follow."),
+        );
+    }
     drop(window);
     seen.errors = std::mem::take(&mut errors.lock().unwrap_or_else(|e| e.into_inner()));
     Ok(seen)

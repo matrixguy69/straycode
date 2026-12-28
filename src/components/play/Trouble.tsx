@@ -1,8 +1,16 @@
 import { api, type Run, toAppError } from "../../lib/api";
 import { plainTrouble } from "../../lib/playSteps";
+import { limitOf } from "../../lib/thinking";
 import { loadServices, notify, pickModel } from "../../state/actions";
 import { goToVersion, startRun } from "../../state/agent";
-import { AUTO, findModel, needsTraining, offersAuto, useModels } from "../../state/models";
+import {
+  AUTO,
+  findModel,
+  needsConnecting,
+  needsTraining,
+  offersAuto,
+  useModels,
+} from "../../state/models";
 import { mayStart, set, settled, useApp } from "../../state/store";
 import { Button } from "../ui";
 import { Exact, Exactly } from "./PlainQuestion";
@@ -23,11 +31,13 @@ export function Trouble({
   const router = useApp((s) => s.services?.connected.find((c) => c.router));
   const canAuto = !!findModel(useModels(), AUTO)?.usable;
   const { title, text } = plainTrouble(run);
-  const key = /no longer accepts your key|doesn't accept the key/.test(run.note ?? "");
+  const key = needsConnecting(run);
+  const today = useApp((s) => s.today);
+  const limit = limitOf(run, today);
   const learns = needsTraining(run, router) && router;
   const other = offersAuto(run) && canAuto;
   const stuck = run.state === "stuck";
-  const main = (key && run.model.includes("::")) || learns || other || (stuck && back !== null);
+  const main = key || !!limit || learns || other || (stuck && back !== null);
   return (
     <section aria-label={title} className="rise my-3 rounded-lg border border-rule bg-raised p-4">
       <h2 className="font-semibold">{title}</h2>
@@ -53,7 +63,12 @@ export function Trouble({
             Try another way
           </Button>
         )}
-        {key && run.model.includes("::") && (
+        {limit && (
+          <Button kind="primary" onClick={() => set({ limit: { task, ...limit } })}>
+            See the ways on
+          </Button>
+        )}
+        {key && (
           <Button
             kind="primary"
             onClick={() => set({ connecting: run.model.split("::")[0] ?? null })}

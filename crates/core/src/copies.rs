@@ -89,6 +89,12 @@ pub fn place(store: &Store, task: i64) -> Result<Option<Project>> {
     })
 }
 
+/// The same, asked for a project: a task of another one has no place in it.
+pub fn place_in(store: &Store, project: i64, task: i64) -> Result<Option<Project>> {
+    store.task(project, task)?;
+    place(store, task)
+}
+
 fn all_files(project: &Project) -> Vec<String> {
     files::walk(project)
         .flatten()
@@ -314,6 +320,26 @@ pub fn discard(store: &Store, task: i64) -> Result<()> {
     Ok(())
 }
 
+/// Puts a project's folder and its tasks' copies into the bin, through `bin`.
+/// A copy is only let go of once it is there: what was not brought in yet is
+/// work too. When the bin refuses, nothing more is touched.
+pub fn throw_away(
+    store: &Store,
+    project: i64,
+    folder: &Path,
+    bin: &mut dyn FnMut(&Path) -> Result<()>,
+) -> Result<()> {
+    bin(folder)?;
+    for task in store.tasks(project)?.into_iter().filter(|t| t.copy) {
+        // One whose folder is gone already has nothing to keep.
+        if let Ok(Some(copy)) = place(store, task.id) {
+            bin(copy.root())?;
+        }
+        discard(store, task.id)?;
+    }
+    Ok(())
+}
+
 /// Removes `<home>/<task>`, the folder around a copy. What a program still
 /// holds open stays until the next start of the app, see `sweep`.
 fn clear(folder: &Path) {
@@ -413,6 +439,26 @@ mod tests {
     }
 
     #[test]
+    fn work_in_a_copy_is_not_lost_when_the_bin_refuses() {
+        let d = Desk::new();
+        let root = d.copy.root().to_path_buf();
+        fs::write(root.join("b.txt"), "new work").unwrap();
+        let project = d.s.all_tasks().unwrap()[0].0;
+        let mut refuse = |_: &Path| Err(invalid("The bin said no."));
+        assert!(throw_away(&d.s, project, d.main.root(), &mut refuse).is_err());
+        assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "new work");
+        assert!(d.s.task(project, d.task).unwrap().copy);
+        // And when it works, the copy goes into the bin as well.
+        let mut binned = Vec::new();
+        let mut bin = |p: &Path| {
+            binned.push(p.to_path_buf());
+            Ok(())
+        };
+        throw_away(&d.s, project, d.main.root(), &mut bin).unwrap();
+        assert_eq!(binned, [d.main.root().to_path_buf(), root]);
+    }
+
+    #[test]
     fn a_copy_leaves_out_git_and_what_is_ignored() {
         let d = Desk::new();
         let has = |p: &str| d.copy.root().join(p).exists();
@@ -481,6 +527,16 @@ mod tests {
             changes::undo_task(&d.s, &d.main, d.task, None).unwrap();
             assert_eq!(d.main_has("b.txt").unwrap(), "mine\n");
         }
+    }
+
+    #[test]
+    fn a_task_of_another_project_has_no_place_here() {
+        let d = Desk::new();
+        let mine = d.s.touch_project(d.main.root()).unwrap();
+        let other = d.s.touch_project(&d.t.path().join("other")).unwrap();
+        let here = place_in(&d.s, mine, d.task).unwrap().unwrap();
+        assert_eq!(here.root(), d.copy.root());
+        assert!(place_in(&d.s, other, d.task).is_err());
     }
 
     #[test]

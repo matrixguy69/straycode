@@ -1,16 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { signFor } from "./streetArt";
 import { DAYLIGHT } from "./streetDay";
-import {
-  freshOf,
-  HOUSES,
-  PANEL,
-  placePanel,
-  planStreet,
-  readSeen,
-  windowAt,
-  writeSeen,
-} from "./streetPlan";
+import { freshOf, HOUSES, planStreet, readSeen, windowAt, writeSeen } from "./streetPlan";
 import { busiest, shrink } from "./streetTile";
 
 test("the street fits every window at every scale of Windows, in whole pixels", () => {
@@ -39,10 +30,6 @@ test("the street fits every window at every scale of Windows, in whole pixels", 
       expect((yours.x + yours.w) * p.unit, at).toBeLessThanOrEqual(w);
       for (const house of HOUSES) {
         expect(p.houses[house].y, at).toBeGreaterThanOrEqual(0);
-        const panel = placePanel(p, house, w, h);
-        expect(panel.left, at).toBeGreaterThanOrEqual(12);
-        expect(panel.left + PANEL, at).toBeLessThanOrEqual(w - 12);
-        expect(panel.maxHeight, at).toBeGreaterThan(200);
       }
       // The message box stands on the road, not in front of the doors.
       expect(p.box.y, at).toBeGreaterThan(p.ground + p.walk);
@@ -113,6 +100,10 @@ test("what has only a name gets a fitting sign", () => {
   expect(signFor("Snake in space")).toBe("snake");
   expect(signFor("My cat")).toBe("cat");
   expect(signFor("Education")).toBe("star");
+  expect(signFor("Grade calculator")).toBe("marks");
+  expect(signFor("Habit tracker")).toBe("ticks");
+  expect(signFor("Stream overlay")).toBe("stream");
+  expect(signFor("Flashcards")).toBe("quiz");
   expect(signFor("Anna's birthday")).toBe("cake");
 });
 

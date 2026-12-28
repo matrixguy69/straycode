@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flashcards</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="scene"><canvas id="screen" aria-label="The cat sits on the cards you know"></canvas></div>
+    <main>
+      <header>
+        <h1 id="title">Flashcards</h1>
+        <p id="count" role="status"></p>
+      </header>
+
+      <div id="study">
+        <button id="flip" aria-describedby="side">
+          <span id="side"></span>
+          <span id="text" aria-live="polite"></span>
+          <span class="hint">Click or press Space to turn it</span>
+        </button>
+        <div id="judge">
+          <button id="again">Again <kbd>1</kbd></button>
+          <button id="got">Got it <kbd>2</kbd></button>
+        </div>
+      </div>
+
+      <section id="done" hidden>
+        <h2 id="done-title"></h2>
+        <p id="done-words"></p>
+        <button id="restart">Start over</button>
+      </section>
+
+      <section id="paste" hidden>
+        <label for="notes">Your notes, one card per line: <em>front = back</em>. A colon, a dash or a tab works too.</label>
+        <textarea id="notes" rows="9" spellcheck="false" placeholder="mitochondria = makes energy in the cell&#10;1789: French Revolution begins"></textarea>
+        <p id="found" role="status"></p>
+        <div>
+          <button id="use">Use these cards</button>
+          <button id="cancel" class="quiet">Cancel</button>
+        </div>
+      </section>
+
+      <footer>
+        <button id="open-paste" class="quiet">Paste my notes</button>
+        <button id="reset" class="quiet">Start over</button>
+      </footer>
+    </main>
+    <script src="knobs.js"></script>
+    <script src="tools.js"></script>
+    <script src="cards.js"></script>
+  </body>
+</html>

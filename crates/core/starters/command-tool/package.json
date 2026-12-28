@@ -1,0 +1,16 @@
+{
+  "name": "howbig",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "howbig": "cli.js"
+  },
+  "scripts": {
+    "start": "node cli.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

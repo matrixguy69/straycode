@@ -12,11 +12,12 @@ use patchbay_core::{
         record::{FileDiff, History, Run},
         Answer, Control, Job, Live, Update,
     },
-    auto, browser,
+    auto, browser, chatgpt,
     connectors::{self, Connector, Connectors},
-    copies,
+    copies, envfile,
     files::{self, FileIndex, Listing, TextFile, WriteRequest},
     fits, git,
+    kept::{self, Plays, Size},
     keys::Keys,
     knobs::{self, Knob},
     memory::{Author, Memory},
@@ -34,6 +35,7 @@ use patchbay_core::{
     store::Moment,
     store::{ProjectRow, Task, TaskInput},
     terminal::{self, Terminals},
+    toolbox,
     updates::{self, Update as Newer},
     usage::{ModelRecord, Space, TaskUse, Today, UsageRow},
     Error, ErrorCode, Project, Result, Store,
@@ -141,8 +143,8 @@ impl AppState {
         let Some(task) = task else {
             return self.project(id);
         };
-        self.store()?.task(id, task)?;
-        self.place(id, task)
+        let copy = copies::place_in(&*self.store()?, id, task)?;
+        copy.map_or_else(|| self.project(id), Ok)
     }
 
     /// The files the user closed. Read from what is saved, not from what the
@@ -340,15 +342,35 @@ pub fn make_project(
     Ok(opened)
 }
 
-/// A small thing that already works, in a folder of its own.
+#[derive(Serialize)]
+pub struct OpenedStarter {
+    #[serde(flatten)]
+    project: OpenedProject,
+    /// The copy that was opened is no longer as the starter wrote it.
+    changed: bool,
+}
+
+/// A small thing that already works, in a folder of its own. Opening it again
+/// goes back there; `fresh` asks for one that nobody changed.
 #[tauri::command(async)]
 pub fn open_starter(
     app: AppHandle,
     state: State<'_, AppState>,
     starter: String,
-) -> Result<OpenedProject> {
-    let folder = starters::make(&new_home(&app, &state)?, &starter)?;
-    open(&state, &folder)
+    fresh: Option<bool>,
+) -> Result<OpenedStarter> {
+    let recent: Vec<PathBuf> = state
+        .store()?
+        .projects()?
+        .into_iter()
+        .map(|p| p.path.into())
+        .collect();
+    let home = new_home(&app, &state)?;
+    let found = starters::open(&home, &starter, fresh.unwrap_or(false), &recent)?;
+    Ok(OpenedStarter {
+        project: open(&state, &found.folder)?,
+        changed: found.changed,
+    })
 }
 
 /// Tests keep everything in a folder of their own and never see a dialog.
@@ -381,7 +403,7 @@ pub fn settle_chat(state: State<'_, AppState>, chat: i64, project: i64) -> Resul
 
 /// The suites for people who code begin with their tools in sight.
 fn first_settings() -> Option<String> {
-    std::env::var_os("PATCHBAY_CODER").map(|_| r#"{"coder":true,"since":11}"#.into())
+    std::env::var_os("PATCHBAY_CODER").map(|_| r#"{"coder":true,"chosen":true,"since":11}"#.into())
 }
 
 #[tauri::command(async)]
@@ -449,6 +471,7 @@ pub fn open_panel(
         .min_inner_size(420.0, 360.0)
         .decorations(false)
         .disable_drag_drop_handler()
+        .general_autofill_enabled(false)
         .background_color(tauri::window::Color(26, 26, 26, 255))
         .initialization_script(format!("window.__STRAYCODE_PANEL__ = {shown};"))
         .build()
@@ -873,6 +896,13 @@ fn run_task_in(
             all.retain(|c| !(private && c.online));
             // A program on this PC could read files; a service elsewhere can't.
             all.retain(|c| !chat || c.online);
+            // Engines join when a wish is about them, not with every run, and so
+            // does searching once it was agreed to.
+            let searches = searching_agreed(&store);
+            all.retain(|c| {
+                toolbox::link(&c.command).is_none()
+                    && !(searches && c.command == toolbox::SEARCH.command)
+            });
             let (offered, mut problems) = connectors.offer(&all, &project);
             problems.extend(shut);
             (offered, problems)
@@ -895,19 +925,60 @@ fn run_task_in(
         // A page it made is opened and looked at before it may say it is ready.
         let closed = options.closed.clone();
         let eyes = |page: &str| -> Result<agent::looked::Looked> {
-            let state = app.state::<AppState>();
-            let address = state.previews.address(project.clone(), page, &closed)?;
-            let seen = crate::look::look(&app, &address)?;
+            let seen = if page.contains("://") {
+                // Something that runs: only a program started here for this project.
+                let at = programs.page(&project, page, &control.stop)?;
+                crate::look::look_running(&app, &at, &|| programs.owns(&project, &at))?
+            } else {
+                let state = app.state::<AppState>();
+                let home = state.project(id)?;
+                let address =
+                    state
+                        .previews
+                        .address(project.clone(), home.root(), page, &closed)?;
+                crate::look::look(&app, &address)?
+            };
+            // A page can write a key of the project into its messages.
+            let hidden = envfile::Hidden::of(&project, "");
+            let hide = |text: String| hidden.hide(&text, false, true);
             Ok(agent::looked::Looked {
                 page: page.into(),
                 picture: pictures::save_bytes(&pictures_dir, &seen.picture).ok(),
-                title: seen.title,
-                errors: seen.errors,
+                title: hide(seen.title),
+                errors: seen.errors.into_iter().map(hide).collect(),
                 buttons: seen.buttons,
                 dead: seen.dead,
                 phone: seen.phone,
                 blank: seen.blank,
+                played: agent::looked::Played {
+                    controls: seen.played.controls.into_iter().map(hide).collect(),
+                    odd: seen.played.odd.into_iter().map(hide).collect(),
+                    ..seen.played
+                },
             })
+        };
+        let look = |words: &str, files: &[String], ask: bool| look_here(&store, words, files, ask);
+        let known = |link: &'static toolbox::Link| {
+            let (added, key) = connectors::known(&store, &connector_keys, link);
+            let search = *link == toolbox::SEARCH;
+            agent::tooling::Known {
+                added,
+                key,
+                agreed: search && searching_agreed(&store),
+                shut: search && private(&store),
+            }
+        };
+        let connect = |link: &'static toolbox::Link,
+                       stop: &agent::provider::Stop,
+                       on: &mut dyn FnMut(&str)| {
+            // Asked before as well; this is the last door to the internet.
+            if remote::is_address(link.command)
+                && !remote::is_on_this_pc(link.command)
+                && private(&store)
+            {
+                return Err(Error::forbidden(ONLY_HERE));
+            }
+            connectors.join((&store, &connector_keys), link, &project, stop, on)
         };
         let ended = agent::go(
             Job {
@@ -925,6 +996,11 @@ fn run_task_in(
                 connector_problems: &problems,
                 chat,
                 eyes: Some(&eyes),
+                reach: Some(agent::tooling::Reach {
+                    look: &look,
+                    known: &known,
+                    connect: &connect,
+                }),
                 helper: own
                     .as_ref()
                     .map(|(provider, model, context)| agent::HelperModel {
@@ -982,11 +1058,9 @@ pub fn preview_address(
     page: String,
     closed: Vec<String>,
 ) -> Result<String> {
-    let project = match task {
-        Some(task) => state.place(id, task)?,
-        None => state.project(id)?,
-    };
-    state.previews.address(project, &page, &closed)
+    let project = state.page_of(id, task)?;
+    let home = state.project(id)?;
+    state.previews.address(project, home.root(), &page, &closed)
 }
 
 /// The same page in the user's own browser.
@@ -1021,6 +1095,87 @@ pub fn set_knob(
         None => state.idle(id).and_then(|()| state.project(id)),
     }?;
     knobs::set(&project, &state.closed()?, &knob, &value)
+}
+
+/// The moods a page has: "chill", "normal", "insane", or none.
+#[tauri::command(async)]
+pub fn moods(state: State<'_, AppState>, id: i64, task: Option<i64>) -> Result<Vec<knobs::Mood>> {
+    Ok(knobs::moods(&state.page_of(id, task)?, &state.closed()?))
+}
+
+/// Turns all knobs of a mood in the page's file and says how they stand then.
+#[tauri::command(async)]
+pub fn set_mood(
+    state: State<'_, AppState>,
+    id: i64,
+    task: Option<i64>,
+    mood: String,
+) -> Result<Vec<Knob>> {
+    let project = match task {
+        Some(task) => state.settled(id, task),
+        None => state.idle(id).and_then(|()| state.project(id)),
+    }?;
+    knobs::set_mood(&project, &state.closed()?, &mood)
+}
+
+#[derive(Serialize)]
+pub struct Played {
+    project: i64,
+    #[serde(flatten)]
+    plays: Plays,
+}
+
+/// How the games went, for every project somebody did something in.
+#[tauri::command(async)]
+pub fn plays(state: State<'_, AppState>) -> Result<Vec<Played>> {
+    let projects = state.store()?.projects()?;
+    let kept = &state.previews.kept;
+    Ok(projects
+        .into_iter()
+        .filter_map(|p| {
+            let plays = kept.plays(Path::new(&p.path))?;
+            Some(Played {
+                project: p.id,
+                plays,
+            })
+        })
+        .collect())
+}
+
+/// Forgets the best scores of all projects, and nothing else. Says in how many
+/// there were any. A page that is open needs a new `preview_address` after it.
+#[tauri::command(async)]
+pub fn clear_scores(state: State<'_, AppState>) -> Result<usize> {
+    state.previews.clear_scores()
+}
+
+#[derive(Serialize)]
+pub struct Things {
+    path: String,
+    #[serde(flatten)]
+    size: Size,
+}
+
+/// Where the person's own things are, and how much room they take.
+#[tauri::command(async)]
+pub fn things(app: AppHandle, state: State<'_, AppState>) -> Result<Things> {
+    let home = new_home(&app, &state)?;
+    Ok(Things {
+        path: home.to_string_lossy().into_owned(),
+        size: kept::size_of(&home),
+    })
+}
+
+/// Opens that folder in the Explorer. The interface cannot pass a path.
+#[tauri::command(async)]
+pub fn open_things(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let home = new_home(&app, &state)?;
+    std::fs::create_dir_all(&home)?;
+    // Tests never open a window.
+    if in_tests() {
+        return Ok(());
+    }
+    open_folder(&home)
 }
 
 #[derive(Serialize)]
@@ -1095,6 +1250,7 @@ pub fn save_page(
 ) -> Result<Option<String>> {
     let project = state.page_of(id, task)?;
     let made = onefile::pack(&project, &state.closed()?, &page, badge)?;
+    envfile::refuse_with_key(&project, "This page", made.html.as_bytes())?;
     let name = onefile::file_name(&made.title, "my page");
     save_for_friend(
         &app,
@@ -1243,11 +1399,14 @@ pub fn undo_run(
     }
     let project = state.settled(id, task)?;
     let store = state.store()?;
-    if again {
+    let moved = if again {
         changes::redo(&store, &project, run, path.as_deref())
     } else {
         changes::undo(&store, &project, run, path.as_deref())
-    }
+    }?;
+    // What runs may be running other code now.
+    state.programs.changed(&project, &moved.files);
+    Ok(moved)
 }
 
 #[tauri::command(async)]
@@ -1304,20 +1463,34 @@ pub fn model_view(
     } else {
         kind
     };
-    let system = agent::rules(
-        kind,
-        (!chat).then_some(&project),
-        &wishes,
-        &closed,
-        &request,
-    );
-    let messages = context::messages(&system, &steps);
+    let wish = agent::wish(&steps, &request);
+    let mut system = agent::rules(kind, (!chat).then_some(&project), &wishes, &closed, &wish);
+    let works = !chat && kind == agent::intent::Kind::Work;
+    let hints = if works {
+        let store = state.shared()?;
+        let look = |words: &str, files: &[String], ask: bool| look_here(&store, words, files, ask);
+        let run = (options.mode, options.context);
+        agent::tooling::hints(&project, &closed, &steps, &request, run, &look).text
+    } else {
+        String::new()
+    };
+    system.push_str(&hints);
+    let mut messages = context::messages(&system, &steps);
+    if !chat {
+        // As it goes to the model: without the project's keys.
+        let hidden = envfile::Hidden::of(&project, "");
+        for m in &mut messages {
+            m.content = hidden.hide(&m.content, false, false);
+        }
+    }
     let on = agent::skills_for(&project, id, &options);
     let specs = if chat {
         agent::chat_tools(kind, &[])
     } else {
         agent::tools_for(kind, &[], || {
-            agent::offered(options.mode, options.context, &options, &on, &[])
+            let mut all = agent::offered(options.mode, options.context, &options, &on, &[]);
+            agent::tooling::with_tools(&mut all, &hints, options.context, &wish, options.mode);
+            all
         })
     };
     Ok(ModelView {
@@ -1523,7 +1696,7 @@ pub fn connect_online(
     token: Option<String>,
 ) -> Result<Connector> {
     let address = remote::check(&address)?;
-    if state.store()?.local_only()? {
+    if !remote::is_on_this_pc(&address) && state.store()?.local_only()? {
         return Err(Error::forbidden(ONLY_HERE));
     }
     let mut saved = state.store()?.save_connector(None, &name, &address)?;
@@ -1556,19 +1729,141 @@ pub fn connect_online(
 #[tauri::command(async)]
 pub fn sign_in_connector(state: State<'_, AppState>, connector: i64) -> Result<Connector> {
     state.quiet()?;
-    if state.store()?.local_only()? {
-        return Err(Error::forbidden(ONLY_HERE));
-    }
     let mut found = state
         .store()?
         .connectors()?
         .into_iter()
-        .find(|c| c.id == connector && c.online)
+        .find(|c| c.id == connector && c.address)
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "This connector no longer exists."))?;
+    if found.online && state.store()?.local_only()? {
+        return Err(Error::forbidden(ONLY_HERE));
+    }
     greet(&state, &found)?;
     state.connectors.stop(found.id);
     connectors::with_keys(&state.keys(), std::slice::from_mut(&mut found));
     Ok(found)
+}
+
+/// Whether the person confirmed what is needed for searching the web.
+const SEARCHES: &str = "search_agreed";
+
+fn searching_agreed(store: &Mutex<Store>) -> bool {
+    let store = store.lock().unwrap_or_else(|e| e.into_inner());
+    store.setting(SEARCHES).ok().flatten().as_deref() == Some("yes")
+}
+
+/// Everything is to stay on this PC. Also when that can't be read.
+fn private(store: &Mutex<Store>) -> bool {
+    let store = store.lock().unwrap_or_else(|e| e.into_inner());
+    store.local_only().unwrap_or(true)
+}
+
+/// The person is 18, or a parent agreed, and they know where searches go. Said
+/// on the card, before the yes that connects it.
+#[tauri::command(async)]
+pub fn agree_to_search(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    confirmed: bool,
+) -> Result<()> {
+    own_window(&window)?;
+    if !confirmed {
+        return Err(Error::forbidden("Searching needs this confirmation."));
+    }
+    state.store()?.set_setting(SEARCHES, "yes")
+}
+
+/// Looks what is on this PC. Nothing of it leaves it, except what fits a wish:
+/// that goes to the model with the wish.
+fn look_here(
+    store: &Mutex<Store>,
+    words: &str,
+    files: &[String],
+    ask: bool,
+) -> Vec<toolbox::Found> {
+    // Not held while it looks: that takes half a second.
+    let (pc, projects) = {
+        let store = store.lock().unwrap_or_else(|e| e.into_inner());
+        (toolbox::this_pc(&store), folders(&store))
+    };
+    if ask {
+        toolbox::look(&pc, words, files, &projects)
+    } else {
+        pc.all()
+    }
+}
+
+/// The folders of all projects: nothing in them is started as a tool.
+fn folders(store: &Store) -> Vec<PathBuf> {
+    let all = store.projects().unwrap_or_default();
+    all.into_iter().map(|p| PathBuf::from(p.path)).collect()
+}
+
+fn program_link(program: &str) -> Result<&'static toolbox::Link> {
+    toolbox::LINKS
+        .iter()
+        .find(|l| l.thing == program)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, "The app does not know this program."))
+}
+
+/// The key of a program that connects by itself, such as GDevelop's. It comes
+/// from a field of the app and goes only into the key store.
+#[tauri::command(async)]
+pub fn save_program_key(state: State<'_, AppState>, program: String, key: String) -> Result<()> {
+    let link = program_link(&program)?;
+    let id = connectors::save_link_key(&*state.shared()?, &state.keys(), link, &key)?;
+    state.connectors.stop(id);
+    Ok(())
+}
+
+/// The official page of a program in the app's list, in the user's browser. The
+/// window only names the program.
+#[tauri::command(async)]
+pub fn open_program_page(program: String) -> Result<()> {
+    let page = toolbox::page_of(&program)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, "The app does not know this program."))?;
+    if in_tests() {
+        return Ok(());
+    }
+    browser::open(page)
+}
+
+/// The person points to a program that came as a zip. The file comes only from
+/// Windows' own dialog. False: they changed their mind.
+#[tauri::command(async)]
+pub fn point_to_program(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    program: String,
+) -> Result<bool> {
+    let thing = toolbox::thing(&program)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, "The app does not know this program."))?;
+    if in_tests() {
+        // The test says what would be chosen; nothing means "cancel".
+        let Some(chosen) = std::env::var_os("PATCHBAY_TEST_POINT") else {
+            return Ok(false);
+        };
+        let store = state.store()?;
+        toolbox::keep_pointed(&store, thing.id, Path::new(&chosen), &folders(&store))?;
+        return Ok(true);
+    }
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(format!("Where is {}?", thing.name))
+        .add_filter("Program", &["exe"]);
+    if let Some(main) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&main);
+    }
+    let Some(chosen) = dialog.blocking_pick_file() else {
+        return Ok(false);
+    };
+    let chosen = chosen
+        .into_path()
+        .map_err(|_| Error::forbidden("That is not a program on this PC."))?;
+    let store = state.store()?;
+    toolbox::keep_pointed(&store, thing.id, &chosen, &folders(&store))?;
+    Ok(true)
 }
 
 #[derive(Serialize)]
@@ -1684,6 +1979,13 @@ pub fn clear_copies(state: State<'_, AppState>, days: i64) -> Result<usize> {
 /// Opens the app's own data folder. The interface cannot pass a path.
 #[tauri::command(async)]
 pub fn open_data_folder(state: State<'_, AppState>) -> Result<()> {
+    if in_tests() {
+        return Ok(());
+    }
+    open_folder(&state.dir)
+}
+
+fn open_folder(folder: &Path) -> Result<()> {
     let opener = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -1691,7 +1993,7 @@ pub fn open_data_folder(state: State<'_, AppState>) -> Result<()> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(opener).arg(&state.dir).spawn()?;
+    std::process::Command::new(opener).arg(folder).spawn()?;
     Ok(())
 }
 
@@ -1745,13 +2047,22 @@ pub fn drop_part(
 pub fn go_to_version(state: State<'_, AppState>, id: i64, task: i64, run: i64) -> Result<Moved> {
     let project = state.settled(id, task)?;
     let store = state.store()?;
-    changes::go_to(&store, &project, task, run)
+    let moved = changes::go_to(&store, &project, task, run)?;
+    state.programs.changed(&project, &moved.files);
+    Ok(moved)
 }
 
 /// Everything that was made here and has a picture.
 #[tauri::command(async)]
 pub fn library(state: State<'_, AppState>) -> Result<Vec<agent::looked::Made>> {
     state.store()?.made()
+}
+
+/// The name of the picture of how a project looked before a conversation began.
+/// Nothing for something new.
+#[tauri::command(async)]
+pub fn picture_before(state: State<'_, AppState>, id: i64, task: i64) -> Result<Option<String>> {
+    state.store()?.picture_before(id, task)
 }
 
 #[tauri::command(async)]
@@ -1763,7 +2074,9 @@ pub fn undo_task(
 ) -> Result<Moved> {
     let project = state.settled(id, task)?;
     let store = state.store()?;
-    changes::undo_task(&store, &project, task, path.as_deref())
+    let moved = changes::undo_task(&store, &project, task, path.as_deref())?;
+    state.programs.changed(&project, &moved.files);
+    Ok(moved)
 }
 
 /// Whether this build knows where to look for updates.
@@ -1863,6 +2176,40 @@ pub fn close_program(state: State<'_, AppState>, program: u64) {
     state.programs.close(program);
 }
 
+/// Ends the command the agent waits for right now. The agent goes on.
+#[tauri::command(async)]
+pub fn end_command(state: State<'_, AppState>, id: i64, task: i64) -> Result<bool> {
+    Ok(agent::command::enough(&state.page_of(id, Some(task))?))
+}
+
+/// Writes a key the person typed into the project's `.env`, and into the one of
+/// the task's own copy if it works in one. The key goes in here and never comes
+/// out again; the agent is only told that it is there.
+#[tauri::command(async)]
+pub fn save_project_key(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: i64,
+    task: i64,
+    folder: String,
+    name: String,
+    value: String,
+) -> Result<()> {
+    own_window(&window)?;
+    if state.is_chats(id)? {
+        return Err(Error::forbidden(
+            "A chat without a folder has no place for a key.",
+        ));
+    }
+    let project = state.project(id)?;
+    envfile::save(&project, &folder, &name, &value)?;
+    let place = state.page_of(id, Some(task))?;
+    if place.root() != project.root() {
+        envfile::save(&place, &folder, &name, &value)?;
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn stop_programs(state: State<'_, AppState>, id: i64) {
     state.programs.stop(id, None);
@@ -1874,9 +2221,7 @@ fn own_window(window: &WebviewWindow) -> Result<()> {
     if window.label() == "main" {
         Ok(())
     } else {
-        Err(Error::forbidden(
-            "Only the app's own window can use a terminal.",
-        ))
+        Err(Error::forbidden("Only the app's own window can do this."))
     }
 }
 
@@ -1959,20 +2304,10 @@ pub fn project_picture(state: State<'_, AppState>, id: i64, path: String) -> Res
 }
 
 /// Opens a running program in the browser. The address comes from what the
-/// program wrote, is checked again here, and is always on this PC.
+/// program wrote; it is on this PC, and right now this program answers there.
 #[tauri::command(async)]
 pub fn open_program(state: State<'_, AppState>, program: u64) -> Result<()> {
-    let address = state
-        .programs
-        .address_of(program)
-        .filter(|a| agent::programs::local(a))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                "It has not said where it can be opened.",
-            )
-        })?;
-    browser::open(&address)
+    browser::open(&state.programs.opens(program)?)
 }
 
 #[tauri::command(async)]
@@ -2007,7 +2342,9 @@ pub fn git_commit(
     who: Option<git::Who>,
 ) -> Result<String> {
     state.idle(id)?;
-    git::commit(&state.project(id)?, &message, &paths, who.as_ref())
+    let project = state.project(id)?;
+    envfile::refuse_files_with_key(&project, &paths)?;
+    git::commit(&project, &message, &paths, who.as_ref())
 }
 
 /// Where the project would be sent. Nothing leaves this PC for that.
@@ -2111,9 +2448,18 @@ pub fn usage_tasks(state: State<'_, AppState>, days: i64) -> Result<Vec<TaskUse>
 }
 
 #[tauri::command(async)]
-pub fn remove_service(state: State<'_, AppState>, service: String) -> Result<()> {
+pub fn remove_service(state: State<'_, AppState>, service: String) -> Result<Removed> {
     state.quiet()?;
-    providers::remove(&*state.store()?, &state.keys(), &service)
+    let signed_out = providers::sign_out(&*state.shared()?, &state.keys(), &service)?;
+    providers::remove(&*state.store()?, &state.keys(), &service)?;
+    Ok(Removed { signed_out })
+}
+
+#[derive(Serialize)]
+pub struct Removed {
+    /// Only for services with a sign-in. False: it is gone from this PC, but the
+    /// service did not confirm that it ended, so the user should look there.
+    signed_out: Option<bool>,
 }
 
 #[tauri::command(async)]
@@ -2121,7 +2467,12 @@ pub fn set_local_only(state: State<'_, AppState>, on: bool) -> Result<()> {
     if on {
         state.quiet()?;
     }
-    state.store()?.set_local_only(on)
+    state.store()?.set_local_only(on)?;
+    if on {
+        // A sign-in that waits for the browser would go online afterwards.
+        cancel_sign_in();
+    }
+    Ok(())
 }
 
 /// Puts the launcher for protected commands in place, unless it is there. Until
@@ -2255,12 +2606,13 @@ pub fn sign_in_openrouter(
             "Confirm first that you are 18 or older and accept OpenRouter's terms.",
         ));
     }
+    // First, so that switching that on from now on cancels this sign-in.
+    let one = one_sign_in()?;
     if state.store()?.local_only()? {
         return Err(Error::forbidden(
             "\"Only models on this PC\" is on. Switch it off in Settings to use a service.",
         ));
     }
-    let one = one_sign_in()?;
     let test = test_origin();
     let (site, api) = match &test {
         Some(origin) => (origin.clone(), format!("{origin}/api/v1")),
@@ -2277,6 +2629,35 @@ pub fn sign_in_openrouter(
         ..Setup::default()
     };
     providers::connect(&*state.shared()?, &state.keys(), setup)
+}
+
+/// Signs in with ChatGPT in the browser and connects the user's own plan.
+/// `agreed`: they confirmed the age rule and the terms in the window first.
+/// `another`: with an account that was not used here before.
+#[tauri::command(async)]
+pub fn sign_in_chatgpt(
+    state: State<'_, AppState>,
+    agreed: bool,
+    another: bool,
+) -> Result<providers::View> {
+    state.unused(chatgpt::ID)?;
+    let _one = one_sign_in()?;
+    let test = test_origin().is_some();
+    let mut open = |page: &str| show_page(page, test);
+    providers::connect_chatgpt(
+        &*state.shared()?,
+        &state.keys(),
+        agreed,
+        another,
+        &mut open,
+        &CANCEL_SIGN_IN,
+    )
+}
+
+/// The ChatGPT account that is signed in, or nothing. Never a token.
+#[tauri::command(async)]
+pub fn chatgpt_account(state: State<'_, AppState>) -> Result<Option<chatgpt::SignedIn>> {
+    Ok(providers::chatgpt_account(&*state.shared()?, &state.keys()))
 }
 
 #[tauri::command(async)]
@@ -2301,4 +2682,67 @@ pub fn open_service_page(service: String, terms: bool) -> Result<()> {
         .filter(|page| page.starts_with("https://"))
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "There is no page for that."))?;
     browser::open(page)
+}
+
+/// Gives a thing in "My things" a name of its own. The folder keeps its name.
+#[tauri::command(async)]
+pub fn rename_thing(state: State<'_, AppState>, id: i64, name: String) -> Result<String> {
+    state.store()?.rename_thing(id, &name)
+}
+
+/// The same thing once more, in a folder beside it. `name` is what to call it.
+#[tauri::command(async)]
+pub fn copy_thing(state: State<'_, AppState>, id: i64, name: String) -> Result<OpenedProject> {
+    state.idle(id)?;
+    let project = state.project(id)?;
+    let folder = sample::copy_beside(project.root())?;
+    let opened = open(&state, &folder)?;
+    state.store()?.rename_thing(opened.id, &name)?;
+    Ok(opened)
+}
+
+/// Whether this thing can be deleted from here, or only taken off the list.
+#[tauri::command(async)]
+pub fn can_delete_thing(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<bool> {
+    let path = state.store()?.project_path(id)?;
+    let home = new_home(&app, &state)?;
+    Ok(!state.is_chats(id)? && sample::removable(&home, &path).is_ok())
+}
+
+/// Moves a thing from the app's own home to the Recycle Bin and forgets it.
+/// The interface gives a number, never a place.
+#[tauri::command(async)]
+pub fn delete_thing(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<()> {
+    if state.active().iter().any(|a| a.project == id) {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "The agent is working in this project. Stop it first.",
+        ));
+    }
+    let project = state.project(id)?;
+    let listed = state.store()?.project_path(id)?;
+    let home = new_home(&app, &state)?;
+    let folder = sample::removable(&home, &listed)?;
+    // What runs there holds the folder.
+    state.programs.stop(id, None);
+    state.terminals.stop(id);
+    state.connectors.stop_in(&project);
+    let tasks: Vec<i64> = {
+        let all = state.store()?.tasks(id)?;
+        all.into_iter().filter(|t| t.copy).map(|t| t.id).collect()
+    };
+    for task in tasks {
+        state.leave_copy(task)?;
+    }
+    let scores = state.previews.kept.place_of(&folder);
+    copies::throw_away(
+        &*state.store()?,
+        id,
+        &folder,
+        &mut patchbay_core::files::recycle,
+    )?;
+    if let Some(scores) = scores {
+        state.previews.kept.forget(&scores);
+    }
+    state.store()?.forget_project(id)
 }

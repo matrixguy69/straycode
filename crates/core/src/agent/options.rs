@@ -37,7 +37,7 @@ pub struct Options {
     pub instructions: String,
     /// Answers of the model in one run.
     pub rounds: i64,
-    /// Minutes a command may take.
+    /// Minutes a command may take. 0: it depends on what it does.
     pub command_minutes: u64,
     /// Remind the model to check its work before it finishes.
     pub check: bool,
@@ -71,7 +71,7 @@ impl Default for Options {
             context: 16_384,
             instructions: String::new(),
             rounds: 60,
-            command_minutes: 5,
+            command_minutes: 0,
             check: true,
             closed: Vec::new(),
             think: None,
@@ -112,7 +112,7 @@ impl Options {
     pub fn bounded(mut self) -> Self {
         self.context = self.context.clamp(4_096, 131_072);
         self.rounds = self.rounds.clamp(5, 200);
-        self.command_minutes = self.command_minutes.clamp(1, 60);
+        self.command_minutes = self.command_minutes.min(60);
         self.temperature = if self.temperature.is_finite() {
             self.temperature.clamp(0.0, 1.5)
         } else {
@@ -125,6 +125,7 @@ impl Options {
         self
     }
 
+    /// What the person chose. Zero is "Automatic", see `command::patience`.
     pub fn command_limit(&self) -> Duration {
         Duration::from_secs(self.command_minutes * 60)
     }
@@ -179,7 +180,7 @@ mod tests {
         )
         .unwrap();
         let o = o.bounded();
-        assert_eq!((o.context, o.rounds, o.command_minutes), (4096, 200, 1));
+        assert_eq!((o.context, o.rounds, o.command_minutes), (4096, 200, 0));
         assert_eq!((o.temperature, o.keep_minutes), (1.5, -1));
         assert_eq!(clip("a\u{e9}", 2), "a");
     }

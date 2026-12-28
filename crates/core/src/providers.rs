@@ -5,6 +5,7 @@
 
 use crate::{
     agent::provider::{split, Failure, Provider},
+    chatgpt,
     keys::{Keys, Secret},
     ollama_chat::Ollama,
     openai::{Account, Kind, Model, OpenAi},
@@ -14,7 +15,10 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard, OnceLock,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -67,6 +71,12 @@ pub struct Known {
     /// Which part of the list it belongs to.
     #[serde(default)]
     pub group: Option<String>,
+    /// `api_key`, `none`, or `sign_in`: only through the browser, there is no key.
+    #[serde(default)]
+    pub auth_type: Option<String>,
+    /// The service itself calls this a preview, so it may change or stop.
+    #[serde(default)]
+    pub preview: bool,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +135,8 @@ impl From<More> for Known {
             terms_unread: m.terms_unread,
             country: m.country,
             group: Some(m.group),
+            auth_type: Some("api_key".into()),
+            preview: false,
         }
     }
 }
@@ -377,6 +389,18 @@ impl Store {
         )?;
         let rows = q.query_map([], |r| {
             let (id, address): (String, String) = (r.get(0)?, r.get(2)?);
+            let mut models: Vec<Model> =
+                serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
+            let mut fetched = r.get(4)?;
+            if id.starts_with("own-") && is_zen(&id, &address) {
+                // From before the app knew this host: its free models are not
+                // for other apps. Without them the list is asked for again.
+                let all = models.len();
+                models.retain(|m| m.free == Some(false) && m.price.is_some());
+                if models.len() < all {
+                    fetched = 0;
+                }
+            }
             Ok(View {
                 router: id == ROUTER,
                 mixed: is_mixed(&id),
@@ -384,8 +408,8 @@ impl Store {
                 id,
                 name: r.get(1)?,
                 address,
-                models: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
-                fetched: r.get(4)?,
+                models,
+                fetched,
                 paid: r.get(5)?,
                 training: r.get(6)?,
             })
@@ -437,7 +461,14 @@ impl Store {
     }
 }
 
-fn client(v: &View, secret: Secret) -> OpenAi {
+/// OpenCode, from the app's own list or entered by hand before it was there.
+fn is_zen(id: &str, address: &str) -> bool {
+    id == "opencode"
+        || (id.starts_with("own-")
+            && host_of(address).is_some_and(|h| h == "opencode.ai" || h.ends_with(".opencode.ai")))
+}
+
+fn client(v: &View, secret: Secret, keys: &Keys) -> OpenAi {
     OpenAi {
         id: v.id.clone(),
         name: v.name.clone(),
@@ -447,12 +478,16 @@ fn client(v: &View, secret: Secret) -> OpenAi {
         kind: match v.id.as_str() {
             ROUTER => Kind::OpenRouter,
             "cloudflare" => Kind::Cloudflare,
+            "anthropic" => Kind::Anthropic,
+            id if is_zen(id, &v.address) => Kind::Zen,
+            chatgpt::ID => Kind::ChatGpt,
             _ => Kind::Plain,
         },
         mixed: v.mixed,
         paid: v.paid,
         training: v.training,
         models: v.models.clone(),
+        session: (v.id == chatgpt::ID).then(|| chatgpt::Session::new(keys, &v.address)),
     }
 }
 
@@ -492,6 +527,132 @@ fn preset_address(k: &Known, account: &str) -> Result<String> {
     Ok(out)
 }
 
+fn not_agreed(known: Option<&Known>) -> Error {
+    match known.and_then(|k| Some((k, k.minimum_age?))) {
+        Some((k, age)) => invalid(format!(
+            "Confirm first that you are {age} or older and accept the terms of {}.",
+            k.name
+        )),
+        None => invalid("Confirm first that its terms allow you to use it."),
+    }
+}
+
+/// These take a key and nothing else: no headers, and no models they don't list.
+/// Otherwise a typed name could get around "only paid models", and a header
+/// could carry a sign-in the service forbids to other apps.
+fn only_a_key(id: &str, setup: &Setup) -> Result<()> {
+    if !["anthropic", "opencode"].contains(&id) {
+        return Ok(());
+    }
+    if !setup.headers.trim().is_empty() || !setup.models.trim().is_empty() {
+        return Err(invalid("This service needs only a key."));
+    }
+    let key = setup.key.as_deref().unwrap_or("").trim();
+    if id == "anthropic" && key.starts_with("sk-ant-oat") {
+        return Err(Error::forbidden(
+            "That belongs to a Claude subscription, which Anthropic does not allow in other apps. Make an API key in the Claude Console instead.",
+        ));
+    }
+    Ok(())
+}
+
+/// Signs in with ChatGPT in the browser and connects the person's own plan.
+/// `agreed`: they confirmed their age and the terms first. `another`: with an
+/// account that was not used here before. Nothing is kept unless all of it works.
+pub fn connect_chatgpt(
+    store: &Mutex<Store>,
+    keys: &Keys,
+    agreed: bool,
+    another: bool,
+    open: &mut dyn FnMut(&str) -> Result<()>,
+    cancel: &AtomicBool,
+) -> Result<View> {
+    let known = preset(chatgpt::ID).ok_or_else(|| invalid("ChatGPT can't be connected."))?;
+    if !agreed {
+        return Err(not_agreed(Some(known)));
+    }
+    if lock(store).local_only()? {
+        return Err(Error::forbidden(LOCAL_ONLY));
+    }
+    let mut view = View {
+        id: known.id.clone(),
+        name: known.name.clone(),
+        address: preset_address(known, "")?,
+        local: false,
+        router: false,
+        mixed: false,
+        paid: true,
+        training: false,
+        models: Vec::new(),
+        fetched: now(),
+    };
+    // Both can change while the browser is open.
+    let still = || {
+        if lock(store).local_only()? {
+            return Err(Error::forbidden(LOCAL_ONLY));
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::new(ErrorCode::Stopped, "Sign-in cancelled."));
+        }
+        Ok(())
+    };
+    let fresh = chatgpt::sign_in(keys, &view.address, another, open, cancel, &still)?;
+    if let Err(e) = still() {
+        fresh.end(&e);
+        return Err(e);
+    }
+    // Not saved yet, so it is asked with the token itself.
+    let mut service = client(&view, fresh.secret.clone(), keys);
+    service.session = None;
+    match service.list() {
+        Ok(models) if !models.is_empty() => view.models = models,
+        other => {
+            let e = match other {
+                Err(f) => explained(&view)(f),
+                Ok(_) => invalid("ChatGPT has no models this account can use here."),
+            };
+            fresh.end(&still().err().unwrap_or(e.clone()));
+            return Err(e);
+        }
+    }
+    fresh.keep(keys, || {
+        still()?;
+        lock(store).save_provider(&view)
+    })?;
+    Ok(view)
+}
+
+/// Which ChatGPT account is signed in. `None`: nobody, or the sign-in is over.
+pub fn chatgpt_account(store: &Mutex<Store>, keys: &Keys) -> Option<chatgpt::SignedIn> {
+    let view = lock(store).provider(chatgpt::ID).ok()?;
+    chatgpt::signed_in(keys, &view.address)
+}
+
+/// Before a service is removed: ends the sign-in at ChatGPT. `None` for services
+/// without one. False: ChatGPT did not confirm it, and the user should know.
+pub fn sign_out(store: &Mutex<Store>, keys: &Keys, id: &str) -> Result<Option<bool>> {
+    if id != chatgpt::ID {
+        return Ok(None);
+    }
+    // The tokens count, also when the entry in the list is missing.
+    let entry = lock(store).provider(id).map(|v| v.address);
+    let address = match (entry, preset(id)) {
+        (Ok(address), _) => address,
+        (Err(_), Some(known)) => preset_address(known, "")?,
+        (Err(e), None) => return Err(e),
+    };
+    let had = chatgpt::any(keys, &address);
+    let quietly = lock(store).local_only()?;
+    let ended = chatgpt::sign_out(keys, &address, quietly)?;
+    Ok(had.then_some(ended))
+}
+
+#[cfg(test)]
+pub(crate) fn remove_row_for_test(store: &Store, id: &str) {
+    let sql = "DELETE FROM providers WHERE id = ?1";
+    store.db.execute(sql, [id]).unwrap();
+}
+
 /// Tests what the user entered and saves it only if it works.
 pub fn connect(store: &Mutex<Store>, keys: &Keys, setup: Setup) -> Result<View> {
     let before = match &setup.id {
@@ -499,6 +660,14 @@ pub fn connect(store: &Mutex<Store>, keys: &Keys, setup: Setup) -> Result<View> 
         None => None,
     };
     let preset = setup.id.as_deref().and_then(preset);
+    if preset.is_some_and(|k| k.auth_type.as_deref() == Some("sign_in")) {
+        return Err(invalid(
+            "This service has no key. Sign in to it in the browser.",
+        ));
+    }
+    if let Some(k) = preset {
+        only_a_key(&k.id, &setup)?;
+    }
     let router = setup.id.as_deref() == Some(ROUTER);
     // Connecting a paid service is the user's yes to paying there.
     let charges = preset.is_some_and(|k| k.access.as_deref() == Some("paid"));
@@ -520,7 +689,7 @@ pub fn connect(store: &Mutex<Store>, keys: &Keys, setup: Setup) -> Result<View> 
         (name.to_string(), clean, local)
     };
     if !local && !setup.agreed {
-        return Err(invalid("Confirm first that its terms allow you to use it."));
+        return Err(not_agreed(preset));
     }
     if !local && lock(store).local_only()? {
         return Err(Error::forbidden(LOCAL_ONLY));
@@ -579,7 +748,7 @@ pub fn connect(store: &Mutex<Store>, keys: &Keys, setup: Setup) -> Result<View> 
         // Names typed earlier are still needed if there is no list.
         typed = b.models.clone();
     }
-    let service = client(&view, secret.clone());
+    let service = client(&view, secret.clone(), keys);
     if router {
         // Its list of models is public, so it would not notice a wrong key.
         service.account().map_err(explained(&view))?;
@@ -614,7 +783,7 @@ pub fn connect(store: &Mutex<Store>, keys: &Keys, setup: Setup) -> Result<View> 
     };
     if preset.is_some() && !router && !secret.key.is_empty() {
         // Many lists are public, so a wrong key would only show in the first task.
-        if service.kind == Kind::Plain {
+        if matches!(service.kind, Kind::Plain | Kind::Zen) {
             service.key_works().map_err(explained(&view))?;
         }
         fill_in(&view.id, &mut view.models);
@@ -652,8 +821,9 @@ pub fn refresh(store: &Mutex<Store>, keys: &Keys, id: &str) -> Result<View> {
         return Err(Error::forbidden(LOCAL_ONLY));
     }
     let secret = keys.load(id, &view.address)?.unwrap_or_default();
-    let own = preset(id).is_none();
-    let mut models = match client(&view, secret).list() {
+    // OpenCode's own list is complete, so nothing old is added to it.
+    let own = preset(id).is_none() && !is_zen(id, &view.address);
+    let mut models = match client(&view, secret, keys).list() {
         Ok(models) => models,
         Err(Failure::ModelMissing | Failure::Other(_) | Failure::Refused(_)) if own => {
             return Ok(view)
@@ -710,7 +880,9 @@ pub fn account(store: &Mutex<Store>, keys: &Keys, id: &str) -> Result<Account> {
         return Err(Error::forbidden(LOCAL_ONLY));
     }
     let secret = keys.load(id, &view.address)?.unwrap_or_default();
-    client(&view, secret).account().map_err(explained(&view))
+    client(&view, secret, keys)
+        .account()
+        .map_err(explained(&view))
 }
 
 /// Forgets a service and its key. Tasks that used it stay.
@@ -751,7 +923,7 @@ pub(crate) fn service(
         view = refresh(store, keys, id)?;
     }
     let secret = keys.load(id, &view.address)?.unwrap_or_default();
-    Ok((std::sync::Arc::new(client(&view, secret)), view))
+    Ok((std::sync::Arc::new(client(&view, secret, keys)), view))
 }
 
 /// Whoever runs this model, ready to be asked. Every run goes through here.
@@ -769,11 +941,11 @@ pub fn open(store: &Mutex<Store>, keys: &Keys, model: &str) -> Result<Box<dyn Pr
         view = refresh(store, keys, id)?;
     }
     let secret = keys.load(id, &view.address)?.unwrap_or_default();
-    Ok(Box::new(client(&view, secret)))
+    Ok(Box::new(client(&view, secret, keys)))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::openai::tests::serve;
 
@@ -832,8 +1004,14 @@ mod tests {
         }
         let mine = "https://api.cloudflare.com/client/v4/accounts/x/ai/v1";
         assert!(no(mine).message.contains("own entry"));
-        // Its paid models may be used in other apps.
-        assert!(allowed_by_hand("https://opencode.ai/inference/openai/v1").is_ok());
+        // Entered by hand, its free models would be offered too.
+        for own in [
+            "https://opencode.ai/inference/openai/v1",
+            "https://api.anthropic.com/v1",
+            "https://api.openai.com/v1",
+        ] {
+            assert!(no(own).message.contains("own entry"), "{own}");
+        }
         assert!(no("http://localhost:11434/v1").message.contains("Ollama"));
         assert!(allowed_by_hand("https://notgroq.com/v1").is_ok());
         assert!(allowed_by_hand("http://localhost:1234/v1").is_ok());
@@ -1016,7 +1194,7 @@ mod tests {
         }
         let good = preset_address(cloud, " 0123456789ABCDEF0123456789abcdef ").unwrap();
         assert!(good.contains("/accounts/0123456789abcdef0123456789abcdef/ai/v1"));
-        for no in ["groq", "opencode", "ollama", "own-1", "pollinations"] {
+        for no in ["groq", "gemini", "ollama", "own-1", "pollinations"] {
             assert!(preset(no).is_none(), "{no}");
         }
         // Free Auto may use only places where every use is free.
@@ -1042,6 +1220,9 @@ mod tests {
             ("kilo", false),
             ("requesty", false),
             ("openai", false),
+            ("chatgpt", false),
+            ("anthropic", false),
+            ("opencode", false),
             ("deepseek", false),
             ("xai", false),
             ("vercel", false),
@@ -1085,7 +1266,7 @@ mod tests {
     }
 
     /// The window of tests may only be changed by one test at a time.
-    static ORIGIN: Mutex<()> = Mutex::new(());
+    pub(crate) static ORIGIN: Mutex<()> = Mutex::new(());
 
     #[cfg(windows)]
     fn connect_at(t: &T, there: &str, setup: Setup) -> Result<View> {
@@ -1182,6 +1363,134 @@ mod tests {
             .recv()
             .unwrap()
             .ends_with(r#"{"messages":[],"model":""}"#));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_paid_models_of_opencode_are_offered() {
+        let t = fresh();
+        let model = |id: &str, kind: &str, read: f64, write: f64| {
+            serde_json::json!({ "id": id, "type": kind, "limit": { "context": 1000 },
+                "capabilities": { "tools": { "supported": true } },
+                "cost": { "text": { "input": { "price": read }, "output": { "price": write } } } })
+        };
+        let all = serde_json::json!({ "data": [
+            model("good", "chat", 2.0, 10.0),
+            model("big-pickle", "chat", 0.0, 0.0),
+            model("half", "chat", 1.0, 0.0),
+            model("below", "chat", -1.0, 1.0),
+            model("thing-free", "chat", 1.0, 1.0),
+            model("draws", "image", 1.0, 1.0),
+            { "id": "no-price", "type": "chat" },
+        ]})
+        .to_string();
+        let zen = |models: &str, headers: &str| Setup {
+            id: Some("opencode".into()),
+            key: Some("zen-hunter2".into()),
+            agreed: true,
+            models: models.into(),
+            headers: headers.into(),
+            ..Setup::default()
+        };
+        let (there, told) = serve(vec![("200 OK", all), ("400 No", "{}".into())]);
+        let v = connect_at(&t, &there, zen("", "")).unwrap();
+        assert_eq!(v.address, there.replace("/v1", "/inference/openai/v1"));
+        assert_eq!(v.models.len(), 1);
+        assert_eq!(v.models[0].price, Some((2.0, 10.0)));
+        assert_eq!(v.models[0].context, Some(1000));
+        assert!(v.paid && !v.mixed);
+        assert!(told
+            .recv()
+            .unwrap()
+            .starts_with("GET /inference/v1/models "));
+        assert!(told
+            .recv()
+            .unwrap()
+            .starts_with("POST /inference/openai/v1/chat/completions "));
+        let service = client(&v, Secret::default(), &t.keys);
+        assert!(service.check("opencode::good").is_ok());
+        assert_eq!(
+            service.check("opencode::big-pickle"),
+            Err(Failure::ModelMissing)
+        );
+        // A free one can't be typed in either.
+        assert!(connect(&t.store, &t.keys, zen("big-pickle", "")).is_err());
+        assert!(connect(&t.store, &t.keys, zen("", "X-A: b")).is_err());
+    }
+
+    #[test]
+    fn opencode_entered_by_hand_offers_only_paid_models_too() {
+        let t = fresh();
+        let row = |id: &str, address: &str| {
+            let models = serde_json::json!([
+                { "name": "good", "free": false, "price": [2.0, 10.0] },
+                { "name": "big-pickle", "free": true, "price": [0.0, 0.0] },
+                { "name": "typed" },
+            ]);
+            View {
+                id: id.into(),
+                name: "Mine".into(),
+                address: address.into(),
+                local: false,
+                router: false,
+                mixed: false,
+                paid: false,
+                training: false,
+                models: serde_json::from_value(models).unwrap(),
+                fetched: now(),
+            }
+        };
+        for (id, address, left) in [
+            ("own-1", "https://opencode.ai/inference/openai/v1", 1),
+            ("own-2", "https://opencode.ai/zen/v1", 1),
+            ("own-3", "https://notopencode.ai/v1", 3),
+        ] {
+            lock(&t.store).save_provider(&row(id, address)).unwrap();
+            let v = lock(&t.store).provider(id).unwrap();
+            assert_eq!(v.models.len(), left, "{address}");
+            // The key is tied to the address, so that stays as it was.
+            assert_eq!(v.address, address);
+            let kind = client(&v, Secret::default(), &t.keys).kind;
+            assert_eq!(kind == Kind::Zen, left == 1);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn opencodes_list_is_found_from_every_address_it_had() {
+        for path in ["/inference/openai/v1", "/zen/v1"] {
+            let (there, told) = serve(vec![("200 OK", list(&[]))]);
+            let mut s = crate::openai::tests::service(&there.replace("/v1", path));
+            s.kind = Kind::Zen;
+            s.list().unwrap();
+            assert!(told
+                .recv()
+                .unwrap()
+                .starts_with("GET /inference/v1/models "));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn claude_works_with_a_key_and_never_with_a_subscription() {
+        let t = fresh();
+        let claude = |key: &str, agreed| Setup {
+            id: Some("anthropic".into()),
+            key: Some(key.into()),
+            agreed,
+            ..Setup::default()
+        };
+        let e = connect(&t.store, &t.keys, claude("sk-ant-oat01-x", true)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        let e = connect(&t.store, &t.keys, claude("sk-ant-api03-x", false)).unwrap_err();
+        assert!(e.message.contains("18"), "{}", e.message);
+        let (there, told) = serve(vec![("200 OK", list(&["claude-x"]))]);
+        let v = connect_at(&t, &there, claude("sk-ant-api03-x", true)).unwrap();
+        assert!(v.paid && v.models[0].free == Some(false));
+        assert!(told.recv().unwrap().contains("sk-ant-api03-x"));
+        let (there, _told) = serve(vec![("401 No", "{}".into())]);
+        let e = connect_at(&t, &there, claude("sk-ant-api03-y", true)).unwrap_err();
+        assert!(e.message.contains("key"), "{}", e.message);
     }
 
     #[test]

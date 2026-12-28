@@ -203,6 +203,12 @@ export function makerOf(name: string, title: string | null): string | null {
   return folder ? folder.charAt(0).toUpperCase() + folder.slice(1) : null;
 }
 
+/** Services that name no prices: what using them means instead. */
+const PAID_NOTES: Record<string, string> = {
+  chatgpt: "Using ChatGPT plan",
+  anthropic: "Charged by Anthropic, which sends no prices",
+};
+
 /** Everything that could be picked, those on this PC first. */
 export function choices({ ollama, services }: Models): Choice[] {
   const local = ollama?.state === "running" ? sortModels(ollama.models) : [];
@@ -223,6 +229,7 @@ export function choices({ ollama, services }: Models): Choice[] {
       const shown = s.models.filter((m) => !s.mixed || s.paid || m.free === true);
       const rank = (m: ServiceModel) => (m.free ? 0 : 1);
       const note = services?.known.find((k) => k.id === s.id)?.free_note;
+      const paid = PAID_NOTES[s.id];
       return [...shown]
         .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
         .map((m) => {
@@ -234,7 +241,7 @@ export function choices({ ollama, services }: Models): Choice[] {
             place: s.local ? `${s.name} on this PC` : s.name,
             label: shortName(id, services),
             maker: makerOf(m.name, m.title),
-            detail: why ?? (s.local ? "On this PC" : serviceFacts(m, note)),
+            detail: why ?? (s.local ? "On this PC" : (paid ?? serviceFacts(m, note))),
             usable: why === null,
             free: s.local || m.free === true || (m.free == null && freePlan(services, s.id)),
             context: m.context,
@@ -250,6 +257,11 @@ export const offersAuto = (run: Run) =>
   run.state === "failed" &&
   run.model !== AUTO &&
   !!run.note?.includes("or use Free Auto, which moves on to another free model");
+
+/** The key or the sign-in no longer works. The core says so in these words (`explain`). */
+export const needsConnecting = (run: Run) =>
+  run.model.includes("::") &&
+  /no longer accepts your key|doesn't accept the key|You are not signed in to/.test(run.note ?? "");
 
 /** The run failed only because no company may learn from the text at OpenRouter.
  * The core's message for that says so, word for word (NO_ROUTE_HELP). */

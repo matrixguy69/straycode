@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="What I build and how to reach me." />
+    <link rel="icon" href="data:," />
+    <title>Alex Doe, developer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <a class="logo" href="#top">alex.doe</a>
+      <nav>
+        <a href="#work">Work</a>
+        <a href="#about">About</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <button id="theme" type="button" hidden>Light</button>
+    </header>
+
+    <main id="top">
+      <section class="intro">
+        <h1>I build small things that <em>actually work</em>.</h1>
+        <p>I'm Alex. I write web apps, tools and the odd game, and I like them quick and plain.</p>
+        <a class="button" href="#work">See the work</a>
+      </section>
+
+      <section id="work">
+        <h2>Work</h2>
+        <div class="filters" role="group" aria-label="Show" hidden></div>
+        <!-- One <article> for each project. data-tags feeds the buttons above.
+             To link one, wrap the title: <h3><a href="page.html">Name</a></h3> -->
+        <div class="projects">
+          <article data-tags="web">
+            <p class="year">2026</p>
+            <h3>Bus Stop</h3>
+            <p>The next three buses from my stop, readable from across the room.</p>
+            <ul><li>web</li></ul>
+          </article>
+          <article data-tags="tool">
+            <p class="year">2026</p>
+            <h3>Renamer</h3>
+            <p>Gives a folder of photos names by date, and shows them first.</p>
+            <ul><li>tool</li></ul>
+          </article>
+          <article data-tags="game web">
+            <p class="year">2025</p>
+            <h3>Lane Change</h3>
+            <p>A one-button driving game that got my friends arguing about scores.</p>
+            <ul><li>game</li><li>web</li></ul>
+          </article>
+          <article data-tags="tool web">
+            <p class="year">2025</p>
+            <h3>Split It</h3>
+            <p>Who owes whom after a trip, without anybody making an account.</p>
+            <ul><li>tool</li><li>web</li></ul>
+          </article>
+        </div>
+      </section>
+
+      <section id="about" class="about">
+        <h2>About</h2>
+        <div>
+          <p>I started by changing other people's games to see what broke. Now I make my own, and help friends get theirs online.</p>
+          <dl>
+            <dt>I use</dt>
+            <dd>JavaScript, Python, a little Rust</dd>
+            <dt>Learning</dt>
+            <dd>Databases, and writing better tests</dd>
+            <dt>Based in</dt>
+            <dd>Your town</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section id="contact">
+        <h2>Contact</h2>
+        <p>Got something that should exist? Write to me.</p>
+        <a class="button" href="mailto:you@example.com">you@example.com</a>
+      </section>
+    </main>
+
+    <footer>Made by hand. No trackers.</footer>
+    <script src="script.js"></script>
+  </body>
+</html>

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { askFirst, launch, picture } from "./driver.mjs";
+import { askFirst, clear, launch, picture } from "./driver.mjs";
 import { call, line, say, scripted, sleep } from "./scripted.mjs";
 
 const exe = process.argv[2] ?? "target/release/straycode.exe";
@@ -716,6 +716,6 @@ try {
   await app.exited;
   await app.browser.close().catch(() => {});
   await model.off().catch(() => {});
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 process.exit(0);

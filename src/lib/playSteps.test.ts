@@ -13,6 +13,7 @@ import {
   plainStep,
   plainSteps,
   plainTrouble,
+  quietFiles,
   shortAnswer,
   thingOf,
   workedBefore,
@@ -239,7 +240,39 @@ test("what works is said in a few words", () => {
 
 test("what it is called", () => {
   expect(thingOf("a snake with a hat")).toBe("game");
+  expect(thingOf("flappy bird but with a ghost")).toBe("game");
+  expect(shortAnswer("Done. Reaching the goal wins the game.")).toBe(
+    "Reaching the goal wins the game.",
+  );
+  expect(shortAnswer("Done.")).toBe("Done.");
   expect(thingOf("a page about my dog")).toBe("page");
   expect(thingOf("something nice", null)).toBe("thing");
   expect(thingOf(null, "Pet cat")).toBe("game");
+});
+
+test("a game on a base is ready only when the game itself is written", () => {
+  const knobs = step(1, tool({ files: [file("knobs.js")] }));
+  const game = step(2, tool({ files: [file("game.js")] }));
+  expect(firstRun([run(1)], [knobs])).toBeNull();
+  expect(finishesFirst([run(1)], [knobs], run(1))).toBe(false);
+  expect(firstRun([run(1), run(2)], [knobs, game])).toBe(2);
+  expect(finishesFirst([run(1), run(2)], [knobs, game], run(2))).toBe(true);
+});
+
+test("the files of the base say nothing to a beginner until the model writes them", () => {
+  const left = tool({ title: "Kept index.html as it is" });
+  expect(plainStep(left)).toBeNull();
+  const steps = [step(1, tool({ files: [file("style.css", "edit")] }))];
+  expect(quietFiles(["kit.js", "style.css", "game.js"], steps)).toEqual(["style.css", "game.js"]);
+});
+
+test("what playing showed is said only when there is something to say", () => {
+  const seen = looked().looked;
+  if (!seen) return;
+  const before = plainFacts(seen).length;
+  const after = plainFacts({ ...seen, empty: true, still: true, controls: ["Speed"] });
+  expect(after.slice(before).map((f) => f.text)).toEqual([
+    "Speed is also a control inside the page",
+    "The game shows only one colour",
+  ]);
 });

@@ -1,0 +1,1 @@
+This small game stands on a base from the app. game.js is the game, knobs.js what the user changes by hand. Read these two first, then change them with edit_file. Leave kit.js, pictures.js, style.css and index.html alone unless the user wants something that only they can do; what kit.js offers stands here, so do not read it.

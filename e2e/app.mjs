@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { picture, launch as start } from "./driver.mjs";
+import { clear, picture, launch as start } from "./driver.mjs";
 
 const exe = path.resolve(process.argv[2] ?? "target/release/straycode.exe");
 const shots = process.argv[3];
@@ -522,6 +522,6 @@ try {
   throw e;
 } finally {
   await app.browser.close().catch(() => {});
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  clear(work);
 }
 process.exit(0);

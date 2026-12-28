@@ -1,0 +1,409 @@
+/* The look of the page. --main comes from the knob "colour", the rest from the knob "look". */
+:root {
+  --main: #5b5bd6;
+  --paper: #fbf7f0;
+  --card: #ffffff;
+  --text: #1f1b2e;
+  --quiet: #6a6478;
+  --rule: #e6dfd3;
+  --on-main: #ffffff;
+  --soft: color-mix(in srgb, var(--main) 14%, var(--card));
+  --deep: color-mix(in srgb, var(--main) 72%, #000000);
+  scrollbar-color: #7a7a92 transparent;
+}
+
+.night {
+  --paper: #14131f;
+  --card: #201e30;
+  --text: #f3f0fa;
+  --quiet: #aaa4c0;
+  --rule: #35324a;
+}
+
+.mint {
+  --paper: #e9f7f0;
+  --card: #ffffff;
+  --text: #11302a;
+  --quiet: #4d6d64;
+  --rule: #cde6db;
+}
+
+.sunset {
+  --paper: #fff0e6;
+  --card: #fffaf6;
+  --text: #40202a;
+  --quiet: #82565c;
+  --rule: #f3d8c9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(60rem 30rem at 85% -8rem, color-mix(in srgb, var(--main) 26%, transparent), transparent 70%),
+    radial-gradient(40rem 26rem at -8% 30%, color-mix(in srgb, var(--main) 13%, transparent), transparent 70%),
+    var(--paper);
+  color: var(--text);
+  font: 500 17px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow-wrap: break-word;
+}
+
+main,
+body > header,
+body > footer {
+  width: min(960px, 100% - 40px);
+  margin-inline: auto;
+}
+
+main {
+  display: grid;
+  gap: 28px;
+  padding-block: 28px 56px;
+}
+
+body > header {
+  padding-block: 56px 12px;
+}
+
+body > header:first-child:last-child,
+.middle {
+  text-align: center;
+}
+
+body > footer {
+  padding-block: 20px 32px;
+  border-top: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* ---------- Words ---------- */
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(38px, 8vw, 68px);
+  font-weight: 800;
+}
+
+h2 {
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 750;
+}
+
+h3 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+  max-width: 65ch;
+  text-wrap: pretty;
+}
+
+.middle p {
+  margin-inline: auto;
+}
+
+h1 + p {
+  margin-top: 14px;
+  color: var(--quiet);
+  font-size: 20px;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+/* A number that matters. */
+.big {
+  font-size: clamp(48px, 13vw, 92px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A picture from an emoji. */
+.icon {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 99px;
+  background: var(--soft);
+  color: color-mix(in srgb, var(--main) 60%, var(--text));
+  font-size: 14px;
+  font-weight: 650;
+}
+
+a {
+  color: color-mix(in srgb, var(--main) 75%, var(--text));
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+
+/* ---------- Places ---------- */
+
+.card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 14px 34px -22px color-mix(in srgb, var(--main) 55%, #000000);
+}
+
+.middle.card,
+.middle .card {
+  justify-items: center;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 18px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.middle .row {
+  justify-content: center;
+}
+
+img {
+  max-width: 100%;
+  border-radius: 14px;
+}
+
+ul,
+ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+/* A list of things, each on a line of its own. */
+ul.list {
+  width: 100%;
+  padding: 0;
+  list-style: none;
+}
+
+ul.list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--soft);
+}
+
+ul.list > li > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+}
+
+/* ---------- Things to press and fill in ---------- */
+
+button,
+.button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--main);
+  color: var(--on-main);
+  font: 700 17px/1.2 "Segoe UI", system-ui, sans-serif;
+  text-decoration: none;
+  box-shadow: 0 4px 0 var(--deep);
+  cursor: pointer;
+  transition: filter 0.12s;
+}
+
+button:hover:enabled,
+.button:hover {
+  filter: brightness(1.08);
+}
+
+button:active:enabled,
+.button:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--deep);
+}
+
+button.quiet,
+.button.quiet {
+  background: var(--soft);
+  color: var(--text);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--main) 30%, var(--card));
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--main) 70%, var(--text));
+  outline-offset: 3px;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+label:has(> [type="checkbox"], > [type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+}
+
+input,
+select,
+textarea {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 2px solid var(--rule);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font: 500 17px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--main);
+  outline: none;
+}
+
+[type="checkbox"],
+[type="radio"] {
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  accent-color: var(--main);
+}
+
+[type="range"] {
+  padding: 0;
+  border: 0;
+  accent-color: var(--main);
+}
+
+progress {
+  width: 100%;
+  height: 14px;
+  accent-color: var(--main);
+}
+
+/* The short message at the bottom, from say(). */
+#said {
+  position: fixed;
+  z-index: 9;
+  inset: auto 0 24px;
+  width: fit-content;
+  max-width: calc(100% - 40px);
+  margin: auto;
+  padding: 12px 20px;
+  border-radius: 14px;
+  background: var(--text);
+  color: var(--paper);
+  font-weight: 650;
+  animation: said 0.25s;
+}
+
+@keyframes said {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+#party {
+  position: fixed;
+  z-index: 8;
+  inset: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,5 +1,7 @@
-import type { AgentMode, AgentOptions } from "../lib/api";
+import type { AgentMode, AgentOptions, MoodId } from "../lib/api";
+import { PET_COATS, type PetCoat } from "../lib/pets";
 import { SCENES, type SceneKind } from "../lib/scenes";
+import { WEATHER, type Weather } from "../lib/streetWeather";
 import { isMyTheme, type MyTheme } from "../lib/vscodeTheme";
 
 export type Mode = "task" | "split" | "code";
@@ -28,6 +30,8 @@ export interface Settings {
    * app is a street, a game and a conversation (see Easy.tsx).
    */
   coder: boolean;
+  /** They said which of the two they want, the first time the app opened. */
+  chosen: boolean;
   // General
   startup: "start" | "last";
   sendKey: "enter" | "mod";
@@ -35,14 +39,35 @@ export interface Settings {
   alertDone: boolean;
   sound: boolean;
   keepAwake: boolean;
+  /** Without "I can code": what is beside a game steps aside while it has the keyboard. */
+  panelAway: boolean;
+  // What the person likes in games, see `wishes` in gameTalk.ts
+  /** "game": each has its own switch. The others are for all games. */
+  gameSound: "game" | "on" | "off";
+  /** In percent. */
+  gameVolume: number;
+  /** Put on once, when a starter is opened that nobody changed. */
+  gameMood: MoodId;
+  gameKeys: "both" | "arrows" | "wasd";
+  /** Shaking and flashing. "app": as much as the app itself moves. */
+  gameCalm: "app" | "less" | "all";
+  /** A game that is opened fills the screen. */
+  gameFull: boolean;
+  /** What games may call the person. Empty: nothing. */
+  playerName: string;
   // Appearance
   theme: Theme;
   /** A theme taken over from VS Code, shown as "mine". */
   myTheme: MyTheme | null;
   /** A small companion in the sidebar that shows how things stand. */
   pet: "none" | "cat" | "bunny" | "slime" | "robot";
+  /** The fur of the cat. */
+  petCoat: PetCoat;
   /** What moves behind everything. */
   scene: "none" | SceneKind;
+  /** The light on the first screen's street: as light as the theme, or by itself. */
+  streetTime: "theme" | "day" | "night" | "clock";
+  streetWeather: Weather;
   zoom: number;
   chatSize: number;
   chatWidth: "normal" | "wide";
@@ -83,6 +108,7 @@ export interface Settings {
   helperModel: string | null;
   instructions: string;
   rounds: number;
+  /** 0: Automatic, it depends on what the command does. */
   commandMinutes: number;
   check: boolean;
   /** Names and patterns the agent may not open, one per entry. */
@@ -120,22 +146,35 @@ export interface Settings {
 
 export const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 24];
 export const ZOOMS = [80, 90, 100, 110, 125, 150];
+export const VOLUMES = [25, 50, 75, 100];
 export const CONTEXTS = [8192, 16_384, 32_768, 65_536, 131_072];
 export const SIDEBAR = { min: 208, max: 420 };
 export const SPLIT = { min: 0.28, max: 0.72 };
 
 export const defaultSettings: Settings = {
   coder: false,
+  chosen: false,
   startup: "start",
   sendKey: "enter",
   alertWaiting: true,
   alertDone: true,
   sound: false,
   keepAwake: true,
+  panelAway: true,
+  gameSound: "game",
+  gameVolume: 100,
+  gameMood: "normal",
+  gameKeys: "both",
+  gameCalm: "app",
+  gameFull: false,
+  playerName: "",
   theme: "dark",
   myTheme: null,
   pet: "cat",
+  petCoat: "ginger",
   scene: "street",
+  streetTime: "theme",
+  streetWeather: "clear",
   zoom: 100,
   chatSize: 14,
   chatWidth: "normal",
@@ -164,7 +203,7 @@ export const defaultSettings: Settings = {
   helperModel: null,
   instructions: "",
   rounds: 60,
-  commandMinutes: 5,
+  commandMinutes: 0,
   check: true,
   closed: [],
   skills: [],
@@ -180,7 +219,7 @@ export const defaultSettings: Settings = {
   sidebarOpen: true,
   sidebarWidth: 280,
   filesOpen: false,
-  since: 11,
+  since: 12,
   split: 0.47,
   panelSide: "right",
   splitDown: 0.6,
@@ -200,16 +239,28 @@ const name: Rule = (v) => v === null || (typeof v === "string" && v.length < 300
 
 const rules: Record<keyof Settings, Rule> = {
   coder: flag,
+  chosen: flag,
   startup: oneOf("start", "last"),
   sendKey: oneOf("enter", "mod"),
   alertWaiting: flag,
   alertDone: flag,
   sound: flag,
   keepAwake: flag,
+  panelAway: flag,
+  gameSound: oneOf("game", "on", "off"),
+  gameVolume: oneOf(...VOLUMES),
+  gameMood: oneOf("chill", "normal", "insane"),
+  gameKeys: oneOf("both", "arrows", "wasd"),
+  gameCalm: oneOf("app", "less", "all"),
+  gameFull: flag,
+  playerName: (v) => typeof v === "string" && v.length <= 40,
   theme: oneOf(...THEMES),
   myTheme: (v) => v === null || isMyTheme(v),
   pet: oneOf("none", "cat", "bunny", "slime", "robot"),
+  petCoat: oneOf(...Object.keys(PET_COATS)),
   scene: oneOf("none", ...SCENES),
+  streetTime: oneOf("theme", "day", "night", "clock"),
+  streetWeather: oneOf(...WEATHER),
   zoom: oneOf(...ZOOMS),
   chatSize: between(12, 20),
   chatWidth: oneOf("normal", "wide"),
@@ -238,7 +289,7 @@ const rules: Record<keyof Settings, Rule> = {
   helperModel: name,
   instructions: (v) => typeof v === "string" && v.length <= 4000,
   rounds: between(5, 200),
-  commandMinutes: between(1, 60),
+  commandMinutes: between(0, 60),
   check: flag,
   closed: (v) => Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === "string"),
   skills: (v) =>
@@ -286,6 +337,11 @@ export function parseSettings(json: string | null): Settings {
   // Version 0.2: a look of its own. Whoever had chosen another scene keeps it.
   if (((raw.since as number | undefined) ?? 0) < 10) {
     if (out.scene === "stars") out.scene = "street";
+  }
+  // Version 0.4: how long a command may take depends on what it does. The old
+  // 5 minutes were the default, and nobody can tell who chose them on purpose.
+  if (((raw.since as number | undefined) ?? 0) < 12) {
+    if (out.commandMinutes === 5) out.commandMinutes = 0;
   }
   // Version 0.3: everybody starts on the street; `coder` brings the rest back.
   out.since = Math.max(defaultSettings.since, (raw.since as number | undefined) ?? 0);

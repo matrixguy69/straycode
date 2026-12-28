@@ -1,3 +1,9 @@
+// Three moods, each a set of values for some of them.
+window.MOODS = {
+  "chill": { "hunger": 1 },
+  "normal": { "hunger": 4 },
+  "insane": { "hunger": 10 }
+};
 // What can be changed beside the game. The app writes the values here.
 window.KNOBS = {
   "name": { "name": "Its name", "kind": "text", "max": 20, "value": "Mochi" },

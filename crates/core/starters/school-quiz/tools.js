@@ -8,7 +8,8 @@ const random = (from, to) => from + Math.random() * (to - from);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 /** Some people get dizzy: their PC says so, and then nothing shakes or flies. */
-const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let calm = still;
 
 /* ---------- Remembering, like the best score. Not every page may, so it can fail. ---------- */
 
@@ -25,6 +26,48 @@ function save(name, value) {
   } catch {
     // Then it is forgotten when the page closes.
   }
+}
+
+/* ---------- What you like in every game. The app says it, nobody else does. ---------- */
+
+let prefs = {}; // sound, volume, mood, keys, calm, name: what is not said is not there
+addEventListener("prefs", ({ detail }) => {
+  const before = prefs;
+  prefs = detail ?? {};
+  calm = still || prefs.calm === true;
+  // Nothing in the page around the picture moves then either.
+  $("#calm")?.remove();
+  if (calm) {
+    const style = document.createElement("style");
+    style.id = "calm";
+    style.textContent = "* { animation: none !important; transition: none !important; }";
+    document.head.append(style);
+  }
+  const sound = window.KNOBS?.sound;
+  if (sound && prefs.sound !== undefined && prefs.sound !== before.sound) sound.value = prefs.sound;
+  // A mood is a set of values in knobs.js. Only a new one counts, so that what you change after it stays.
+  const mood = prefs.mood === before.mood ? {} : (window.MOODS?.[prefs.mood] ?? {});
+  for (const [id, value] of Object.entries(mood)) {
+    if (!window.KNOBS?.[id] || window.KNOBS[id].value === value) continue;
+    window.KNOBS[id].value = value;
+    dispatchEvent(new CustomEvent("knob", { detail: { id, value } }));
+  }
+  if (typeof says === "function" && cardOpen()) $("#message").textContent = says();
+});
+
+const WAYS = {
+  arrows: { arrowup: "up", arrowdown: "down", arrowleft: "left", arrowright: "right" },
+  wasd: { w: "up", s: "down", a: "left", d: "right" },
+};
+/** Which way a key leads: "up", "down", "left" or "right". Both kinds of keys do, until you choose one. */
+function wayOf(event) {
+  const key = event.key.toLowerCase();
+  const [arrows, wasd] = [prefs.keys !== "wasd", prefs.keys !== "arrows"];
+  return (arrows && WAYS.arrows[key]) || (wasd && WAYS.wasd[key]) || null;
+}
+/** Tells the app how the game stands: "playing" or "over". `key` is where the best score is saved. */
+function tell(state, score, unit = "points", key = undefined) {
+  dispatchEvent(new CustomEvent("straycode-game", { detail: { state, score, unit, key } }));
 }
 
 /* ---------- The screen: big square pixels, always whole ones ---------- */
@@ -165,7 +208,8 @@ function shake(seconds = 0.3) {
 let speaker;
 /** Plays notes one after the other, but only when the knob "sound" is on. */
 function sound(notes, long = 0.08, kind = "triangle") {
-  if (!knob("sound", false) || navigator.userActivation?.hasBeenActive === false) return;
+  const volume = prefs.volume ?? 1;
+  if (!knob("sound", false) || !volume || navigator.userActivation?.hasBeenActive === false) return;
   try {
     speaker ??= new AudioContext();
     speaker.resume();
@@ -174,8 +218,8 @@ function sound(notes, long = 0.08, kind = "triangle") {
       const from = speaker.currentTime + i * long;
       tone.type = kind;
       tone.frequency.value = note;
-      loud.gain.setValueAtTime(0.07, from);
-      loud.gain.exponentialRampToValueAtTime(0.0005, from + long * 1.7);
+      loud.gain.setValueAtTime(0.07 * volume, from);
+      loud.gain.exponentialRampToValueAtTime(0.0005 * volume, from + long * 1.7);
       tone.connect(loud).connect(speaker.destination);
       tone.start(from);
       tone.stop(from + long * 1.8);
@@ -184,6 +228,9 @@ function sound(notes, long = 0.08, kind = "triangle") {
     // No sound on this device.
   }
 }
+
+/** On and off, so many times. Slowly for those whom flashing hurts. */
+const blink = (times) => Math.floor(now * (calm ? 2 : times)) % 2 === 1;
 
 /** Calls `frame` for every picture, with the seconds since the last one. */
 function run(frame) {
@@ -211,6 +258,7 @@ function run(frame) {
 /* ---------- The card in the middle: before a game and after it ---------- */
 
 let cardSince = 0;
+let says; // the words on the card, or what makes them
 const cardOpen = () => !$("#card").hidden;
 /** A key that was still held down when the game ended must not start the next one. */
 const cardReady = () => cardOpen() && performance.now() - cardSince > 450;
@@ -233,7 +281,8 @@ function drawTitle(title) {
 }
 function showCard(title, message, button) {
   drawTitle(title);
-  $("#message").textContent = message;
+  says = message;
+  $("#message").textContent = typeof message === "function" ? message() : message;
   $("#play").textContent = button;
   $("#card").hidden = false;
   cardSince = performance.now();

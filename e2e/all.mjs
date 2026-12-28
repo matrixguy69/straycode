@@ -1,7 +1,9 @@
-// Runs the agent, tools, branch, app, services, panel, several, busy, pair, live, windows and fresh suites at the same time, each with its own
-// stand-in Ollama port, browser port and data folder, and says which passed.
+// Runs all the suites at the same time, each with its own stand-in Ollama port,
+// browser port and data folder, and says which passed.
 //
-//   node e2e/all.mjs [straycode.exe] [folder for screenshots]
+//   node e2e/all.mjs [straycode.exe] [folder for screenshots] [--threes]
+//
+// --threes: never more than three at a time, for a PC with 8 GB of memory.
 //
 // For a quick round use a debug build without the installer:
 //   npx tauri build --debug --no-bundle   ->  target/debug/straycode.exe
@@ -9,8 +11,10 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
-const exe = process.argv[2] ?? "target/debug/straycode.exe";
-const shots = process.argv[3];
+const args = process.argv.slice(2).filter((a) => a !== "--threes");
+const threes = process.argv.includes("--threes");
+const exe = args[0] ?? "target/debug/straycode.exe";
+const shots = args[1];
 const suites = [
   "agent",
   "tools",
@@ -25,6 +29,10 @@ const suites = [
   "windows",
   "fresh",
   "easy",
+  "again",
+  "things",
+  "settings",
+  "toolbox",
 ];
 
 const run = (name) =>
@@ -48,10 +56,12 @@ const run = (name) =>
 // Each suite takes about 600 MB. On a PC that is short of memory or busy, all at
 // once makes the app stall and tests fail that are fine.
 const freeGb = os.freemem() / 1024 ** 3;
-const at = Math.max(
-  2,
-  Math.min(suites.length, Math.floor(freeGb / 0.8), Math.floor(os.cpus().length / 2)),
-);
+const at = threes
+  ? 3
+  : Math.max(
+      2,
+      Math.min(suites.length, Math.floor(freeGb / 0.8), Math.floor(os.cpus().length / 2)),
+    );
 console.log(`${freeGb.toFixed(1)} GB free: ${at} at a time`);
 const results = [];
 const waiting = [...suites];

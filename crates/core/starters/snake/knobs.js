@@ -1,3 +1,9 @@
+// Three moods, each a set of values for some of them.
+window.MOODS = {
+  "chill": { "speed": 2, "stones": 0, "walls": false },
+  "normal": { "speed": 4, "stones": 0, "walls": true },
+  "insane": { "speed": 9, "stones": 8, "walls": true }
+};
 // What can be changed beside the game. The app writes the values here.
 window.KNOBS = {
   "speed": { "name": "Speed", "kind": "range", "min": 1, "max": 10, "step": 1, "value": 4 },

@@ -7,7 +7,7 @@
 
 use crate::{
     agent::options::Closed,
-    files,
+    envfile, files,
     preview::{decoded, kind, may_show, read},
     sandbox::check_name,
     Error, ErrorCode, Project, Result,
@@ -367,6 +367,8 @@ impl Packer<'_> {
             return if large { Err(too_large()) } else { Ok(None) };
         };
         self.weigh(bytes.len())?;
+        // Here, as they are: once a file is data in the page, a key in it can't be seen.
+        envfile::refuse_with_key(self.project, "This page", &bytes)?;
         Ok(Some(bytes))
     }
 
@@ -1298,6 +1300,23 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_seen_before_its_file_is_encoded() {
+        let key = "sk-proj-Zt7Qm2Vx9Lr4Nc8Ha3Kd6Wp1Ys5Bf0Ge";
+        let env = format!("OPENAI_API_KEY={key}\n");
+        let script = format!("const k = \"{key}\"; // </script");
+        for page in [
+            "<script defer src=a.js></script>",
+            "<script src=a.js></script>",
+            "<img src=a.js>",
+        ] {
+            let s = site(&[("index.html", page), ("a.js", &script), (".env", &env)]);
+            let refused = pack(&s.p, &[], "index.html", false);
+            let e = refused.expect_err(page);
+            assert!(e.message.contains("OPENAI_API_KEY") && !e.message.contains(key));
+        }
+    }
+
+    #[test]
     fn scripts_in_parts_are_refused_honestly() {
         for code in [
             "import { a } from './b.js'",
@@ -1395,8 +1414,12 @@ mod tests {
         for folder in fs::read_dir(all).unwrap().flatten() {
             if folder.path().join("index.html").is_file() {
                 let p = Project::open(&folder.path()).unwrap();
-                // The bot shares its answers with the page, so they are two parts.
-                if folder.file_name() == "chat-bot" {
+                // The bot shares its answers with the page, so they are two parts,
+                // and the site with React has to be built first.
+                if ["chat-bot", "react-site"]
+                    .iter()
+                    .any(|n| folder.file_name() == *n)
+                {
                     assert!(pack(&p, &[], "index.html", true).is_err());
                     continue;
                 }
